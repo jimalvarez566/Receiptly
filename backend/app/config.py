@@ -34,8 +34,10 @@ class Settings(BaseSettings):
     SUPABASE_STORAGE_BUCKET: str = "receipts"
     RECEIPT_IMAGE_URL_TTL_SECONDS: int = 300
 
-    # Database — direct connection (port 5432) is used by Alembic;
-    # DATABASE_URL (may be the pooled port 6543) is used by the app runtime.
+    # Database — DATABASE_URL_DIRECT (falls back to DATABASE_URL) is used by
+    # Alembic; DATABASE_URL is used by the app runtime. With Supabase, set both
+    # to the session pooler string (port 5432); the direct host is IPv6-only and
+    # the transaction pooler (6543) breaks asyncpg prepared statements.
     DATABASE_URL_DIRECT: str = ""
 
     # Invitations

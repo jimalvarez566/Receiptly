@@ -210,8 +210,12 @@ uvicorn app.main:app --reload
 Copy `backend/.env.example` to `backend/.env` and fill in, from your Supabase
 project dashboard:
 
-- `DATABASE_URL` — the **pooled** connection string (port 6543), for the app
-- `DATABASE_URL_DIRECT` — the **direct** connection string (port 5432), for Alembic
+- `DATABASE_URL` — the **session pooler** connection string (Connect → Session pooler:
+  pooler host, port 5432), with the scheme changed to `postgresql+asyncpg://`, for the app
+- `DATABASE_URL_DIRECT` — the same session pooler string, for Alembic (the direct
+  `db.<project-ref>.supabase.co` host is IPv6-only)
+- Not the transaction pooler (port 6543): it breaks asyncpg's prepared statements.
+  See [`docs/deployment.md`](docs/deployment.md#which-database-connection-string).
 - `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`
 - `SUPABASE_STORAGE_BUCKET` (default `receipts` — create this bucket, not public)
 
