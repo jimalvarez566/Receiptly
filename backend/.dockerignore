@@ -1,0 +1,36 @@
+# Secrets — never bake into the image
+.env
+.env.*
+!.env.example
+
+# Virtualenvs
+.venv/
+venv/
+env/
+
+# Python caches / build output
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+build/
+dist/
+
+# Test caches and tests (not needed at runtime)
+.pytest_cache/
+.coverage
+htmlcov/
+tests/
+
+# Local uploads (receipts live in Supabase Storage)
+uploads/
+
+# Editor / OS / tooling
+.DS_Store
+.git/
+.idea/
+.vscode/
+*.log
+Dockerfile
+.dockerignore
