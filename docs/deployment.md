@@ -129,12 +129,20 @@ URL-encode them in the string.
 
 ### Rate limiting behind Render's proxy
 
-The container starts uvicorn with `--proxy-headers --forwarded-allow-ips='*'`
-(see `backend/docker-entrypoint.sh`). Render's proxy sets `X-Forwarded-For`,
-so `request.client.host` is the real visitor's IP and the slowapi per-IP
-limits (receipt upload, invite preview, ...) apply per user instead of to
-everyone sharing the proxy's address. Trusting all forwarders is fine here
-only because the container is reachable solely through Render's proxy.
+Every request reaches the container from Render's proxy, so the TCP peer
+address is the same for everyone. The slowapi limits (AI explanation, invite
+preview) therefore key on the **rightmost** entry of `X-Forwarded-For`, which
+is the address the hosting proxy appends (`backend/app/ratelimit.py`). A
+client can only add entries to the *left* of that header, so it can't dodge
+the limit by sending a fake one. Uvicorn's `--proxy-headers` is deliberately
+**not** used: it trusts the leftmost (client-controlled) entry.
+
+If Render puts more than one internal hop in front of the app, the rightmost
+entry may be an internal address, and then all users share one limit
+(annoying, not spoofable). **After deploying, verify on Render**: hit the
+invite preview from two different networks and check that one user's 429
+doesn't block the other. Locally, with no proxy, the limit keys on the direct
+peer address.
 
 ---
 

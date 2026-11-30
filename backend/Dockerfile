@@ -30,6 +30,6 @@ USER appuser
 EXPOSE 8000
 
 # docker-entrypoint.sh optionally runs `alembic upgrade head` (only when
-# RUN_MIGRATIONS=true), then execs uvicorn with --proxy-headers so the
-# slowapi per-IP limits key on the real client behind Render's proxy.
+# RUN_MIGRATIONS=true), then execs uvicorn. Rate limits key on the address
+# Render's proxy appends to X-Forwarded-For (app/ratelimit.py).
 ENTRYPOINT ["./docker-entrypoint.sh"]

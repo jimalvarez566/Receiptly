@@ -38,7 +38,7 @@
 - [ ] Build fraud review workflow UI
 - [ ] Implement export functionality (CSV, PDF)
 - [ ] Add API rate limiting
-- [x] Preview-invite rate limit keys on the client address; behind a proxy use X-Forwarded-For / a trusted-proxy setting (also applies to the other slowapi limits) — handled once deployed with the Docker entrypoint (`uvicorn --proxy-headers --forwarded-allow-ips='*'`, see docs/deployment.md); a plain local `uvicorn` run still keys on the direct peer
+- [ ] Preview-invite rate limit keys on the client address; behind a proxy use X-Forwarded-For / a trusted-proxy setting (also applies to the other slowapi limits) — limits now key on the rightmost X-Forwarded-For entry, the address the hosting proxy appends (app/ratelimit.py, not spoofable); if the platform adds more than one internal hop the limit may become shared. Verify on Render after deploy (see docs/deployment.md)
 - [ ] Optimize database queries with indexes
 - [ ] Set up monitoring and logging
 

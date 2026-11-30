@@ -11,12 +11,10 @@ if [ "${RUN_MIGRATIONS:-false}" = "true" ]; then
     alembic upgrade head
 fi
 
-# --proxy-headers + --forwarded-allow-ips='*': trust X-Forwarded-For from
-# Render's proxy so request.client.host is the real client IP (slowapi keys
-# its per-IP rate limits on it). Only safe because the container is reachable
-# solely through Render's proxy.
+# No --proxy-headers: uvicorn would trust the LEFTMOST X-Forwarded-For entry,
+# which the client controls. The rate limiter instead keys on the rightmost
+# entry (appended by the hosting proxy); see app/ratelimit.py.
 exec uvicorn app.main:app \
     --host 0.0.0.0 \
     --port "${PORT:-8000}" \
-    --proxy-headers \
-    --forwarded-allow-ips='*'
+    --no-proxy-headers
