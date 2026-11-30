@@ -1,0 +1,40 @@
+# Render Blueprint for the Receiptly backend.
+# See docs/deployment.md. Secret values are NOT stored here: every
+# `sync: false` variable is prompted for in the Render dashboard when the
+# Blueprint is created.
+services:
+  - type: web
+    name: receiptly-backend
+    runtime: docker
+    plan: free
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # Supabase session pooler connection string, postgresql+asyncpg:// scheme.
+      - key: DATABASE_URL
+        sync: false
+      # Optional: only used by Alembic (RUN_MIGRATIONS=true). Same session
+      # pooler string is fine.
+      - key: DATABASE_URL_DIRECT
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: receipts
+      # Comma-separated; the Vercel production URL (no trailing slash).
+      - key: CORS_ORIGINS
+        sync: false
+      # Optional: enables the "Why this score?" Gemini explanation.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DEBUG
+        value: "false"
+      # Keep false; run migrations from a laptop (see docs/deployment.md).
+      - key: RUN_MIGRATIONS
+        value: "false"
