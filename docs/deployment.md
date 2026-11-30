@@ -222,13 +222,21 @@ variables → Actions → Variables tab → New repository variable**:
 - `FRONTEND_URL` = `https://<frontend>.vercel.app`
 
 These are plain variables, not secrets. Until `BACKEND_URL` is set the job
-succeeds without doing anything. Check it under **Actions → keep-alive →
+is skipped (no runner even starts). Check it under **Actions → keep-alive →
 Run workflow**. A red run means the backend was unreachable or the database
-check returned 503.
+check returned 503 after all retries.
 
-Notes: GitHub runs schedules only from the default branch (so the workflow
-must be merged into `main`), scheduled runs can be delayed by several minutes,
-and schedules are disabled after 60 days without repo activity.
+Notes:
+
+- **Free instance hours.** Render gives each workspace **750 free instance
+  hours per month**. Pinging 24/7 keeps the instance awake ~744 hours a month,
+  which uses almost all of it. If the owner's Render workspace runs other free
+  services, only turn keep-alive on around the presentation (set
+  `BACKEND_URL` a day or two before, delete the variable afterwards).
+- GitHub runs schedules only from the default branch (so the workflow must be
+  merged into `main`), and scheduled runs can be delayed by several minutes.
+- On public repos GitHub **disables scheduled workflows after 60 days with no
+  repo activity**. Re-enable it from the Actions tab if that happens.
 
 ---
 

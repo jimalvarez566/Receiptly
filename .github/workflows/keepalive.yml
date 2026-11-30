@@ -1,7 +1,7 @@
 # Keeps the free-tier backend (Render) awake and gives Supabase regular
 # database activity by pinging /health/db. Configure repository variables
 # BACKEND_URL and FRONTEND_URL (Settings -> Secrets and variables -> Actions
-# -> Variables). With BACKEND_URL unset this workflow does nothing.
+# -> Variables). With BACKEND_URL unset the job is skipped (no runner starts).
 # Note: GitHub only runs schedules from the default branch, and may delay them.
 name: keep-alive
 
@@ -19,37 +19,37 @@ concurrency:
 
 jobs:
   ping:
+    if: ${{ vars.BACKEND_URL != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    # Worst-case curl time below is ~8 minutes (2 backend paths x 210 s +
+    # frontend 65 s), so a dead backend fails cleanly before this timeout.
+    timeout-minutes: 12
     env:
       BACKEND_URL: ${{ vars.BACKEND_URL }}
       FRONTEND_URL: ${{ vars.FRONTEND_URL }}
     steps:
-      - name: Skip when BACKEND_URL is not configured
-        if: env.BACKEND_URL == ''
-        run: echo "BACKEND_URL repository variable is not set; nothing to do."
-
       - name: Ping backend /health and /health/db
-        if: env.BACKEND_URL != ''
         run: |
           set -u
           base="${BACKEND_URL%/}"
-          # Free Render instances can take ~1 minute to wake up, so allow
-          # generous per-request timeouts and several retries.
+          # Free Render instances take ~1 minute to wake up. Per path:
+          # retries stop starting after 150 s, each attempt <= 60 s,
+          # so <= 210 s per path.
           for path in /health /health/db; do
             echo "GET ${base}${path}"
             curl --fail --silent --show-error \
-              --connect-timeout 20 --max-time 90 \
-              --retry 5 --retry-delay 15 --retry-all-errors \
+              --connect-timeout 10 --max-time 60 \
+              --retry 4 --retry-delay 15 --retry-max-time 150 --retry-all-errors \
               "${base}${path}"
             echo
           done
 
       - name: Ping frontend
-        if: env.BACKEND_URL != '' && env.FRONTEND_URL != ''
+        if: ${{ env.FRONTEND_URL != '' }}
         run: |
           echo "GET ${FRONTEND_URL}"
+          # <= 45 s of retries + one 20 s attempt = <= 65 s.
           curl --fail --silent --show-error --output /dev/null \
-            --connect-timeout 15 --max-time 30 \
-            --retry 3 --retry-delay 10 --retry-all-errors \
+            --connect-timeout 10 --max-time 20 \
+            --retry 2 --retry-delay 5 --retry-max-time 45 --retry-all-errors \
             "${FRONTEND_URL}"
