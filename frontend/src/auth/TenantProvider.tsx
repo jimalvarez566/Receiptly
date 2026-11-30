@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '@/lib/api'
-import type { Membership } from '@/lib/api'
+import type { MeResponse, Membership } from '@/lib/api'
 import { getActiveTenantId, setActiveTenantId } from '@/lib/activeTenant'
 import { TenantContext } from '@/auth/tenantContext'
 import type { TenantContextValue } from '@/auth/tenantContext'
@@ -11,8 +11,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [activeTenantId, setActive] = useState<number | null>(null)
 
-  const load = useCallback(async () => {
-    const me = await api.getMe()
+  const applyMe = useCallback((me: MeResponse) => {
     setMemberships(me.memberships)
     const stored = getActiveTenantId()
     const stillValid = stored != null && me.memberships.some((m) => m.tenant_id === stored)
@@ -20,9 +19,15 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     if (!stillValid) setActiveTenantId(null)
   }, [])
 
+  const load = useCallback(async () => {
+    applyMe(await api.getMe())
+  }, [applyMe])
+
   useEffect(() => {
     let active = true
-    load()
+    api
+      .getMe()
+      .then(applyMe)
       .catch(() => {
         /* getMe failure (e.g. transient 5xx). 401 already redirected in api.ts. */
       })
@@ -32,7 +37,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false
     }
-  }, [load])
+  }, [applyMe])
 
   const value = useMemo<TenantContextValue>(
     () => ({
