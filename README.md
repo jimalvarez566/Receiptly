@@ -226,6 +226,13 @@ npm run dev
 # Opens at http://localhost:5173
 ```
 
+## Deployment
+
+The hosted demo runs the backend on Render (Docker, free), the frontend on
+Vercel (free) and keeps using the existing Supabase project. Step-by-step
+runbook, env vars, free-tier caveats and the presentation-day checklist:
+[`docs/deployment.md`](docs/deployment.md).
+
 ## What's Next
 
 ### MVP Polish (before CPSC 490 submission)
@@ -247,3 +254,4 @@ npm run dev
 - [`GEMINI_EXPLAINER.md`](GEMINI_EXPLAINER.md) — spec for the "Why this score?" AI explanation feature
 - [`API.md`](API.md) — full API reference
 - [`TODO.md`](TODO.md) — full task breakdown by semester
+- [`docs/deployment.md`](docs/deployment.md) — deployment runbook (Render, Vercel, Supabase)
