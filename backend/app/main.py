@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from fastapi import FastAPI
@@ -48,6 +49,14 @@ async def health_check() -> dict[str, str]:
     return {"status": "ok"}
 
 
+DB_HEALTH_TIMEOUT_SECONDS = 10
+
+
+async def _select_one() -> None:
+    async with engine.connect() as conn:
+        await conn.execute(text("SELECT 1"))
+
+
 @app.get("/health/db")
 async def health_db() -> JSONResponse:
     """Readiness check: confirm the database answers a trivial query.
@@ -56,8 +65,7 @@ async def health_db() -> JSONResponse:
     monitoring. Never returns exception text or connection details.
     """
     try:
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
+        await asyncio.wait_for(_select_one(), DB_HEALTH_TIMEOUT_SECONDS)
     except Exception as exc:  # noqa: BLE001 — any failure means "not ready"
         logger.warning("Database readiness check failed: %s", type(exc).__name__)
         return JSONResponse(status_code=503, content={"status": "unavailable"})

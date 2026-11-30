@@ -13,7 +13,7 @@ Placeholders used below — replace them with your own values, and **never
 commit real values** to the repo:
 
 - `<project-ref>` — the Supabase project reference (the subdomain of your Supabase URL)
-- `<region>` — the Supabase pooler region (shown in the connection string the dashboard gives you)
+- `<pooler-host>` — the pooler host prefix from the dashboard, e.g. `aws-0-<region>` or `aws-1-<region>`
 - `<db-password>` — the database password
 - `https://<backend>.onrender.com` — your Render URL
 - `https://<frontend>.vercel.app` — your Vercel URL
@@ -29,7 +29,7 @@ on Render and the Supabase Auth URLs.
 - **Render** and **Vercel**: sign up with GitHub (free "Hobby"/free plans).
 - **The GitHub repo is owned by `jimalvarez566`.** Render and Vercel deploy
   through their GitHub apps, and installing a GitHub app on a repo can only be
-  approved by the repo **owner** (or an org admin). A collaborator with write
+  approved by the repo owner, **`jimalvarez566`**. A collaborator with write
   access *cannot* link the repo alone. Pick one:
   1. **Owner deploys** (simplest): the owner creates the Render and Vercel
      projects from their own accounts and invites teammates to them.
@@ -38,7 +38,7 @@ on Render and the Supabase Auth URLs.
      GitHub (Settings → Applications / the email GitHub sends).
 - **Supabase**: whoever is an owner/admin of the Supabase project copies the
   keys and edits Auth settings.
-- **GitHub repo variables** (keep-alive): needs a repo admin/maintainer.
+- **GitHub repo variables** (keep-alive): set by the repo owner (`jimalvarez566`).
 
 ---
 
@@ -60,14 +60,16 @@ All in the Supabase dashboard for the existing project:
 Use the **Session pooler** string. It looks like:
 
 ```
-postgresql://postgres.<project-ref>:<db-password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+postgresql://postgres.<project-ref>:<db-password>@<pooler-host>.pooler.supabase.com:5432/postgres
 ```
 
 and **change the scheme** to `postgresql+asyncpg://` (the backend uses the
-asyncpg driver):
+asyncpg driver). Copy the pooler host exactly as the dashboard shows it — it
+may be `aws-0-<region>` or `aws-1-<region>` depending on the project; don't
+retype it from this guide:
 
 ```
-postgresql+asyncpg://postgres.<project-ref>:<db-password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+postgresql+asyncpg://postgres.<project-ref>:<db-password>@<pooler-host>.pooler.supabase.com:5432/postgres
 ```
 
 Why this one:
@@ -79,8 +81,11 @@ Why this one:
   prepared statements asyncpg uses by default, which causes intermittent
   "prepared statement does not exist" errors. Not recommended here.
 - **Session pooler** (pooler host, port **5432**) is IPv4 and works with
-  asyncpg. Our free instance only opens a handful of connections, well within
-  its limits.
+  asyncpg. The free session pooler has a per-pool **client limit**. The app's
+  pool allows up to 10 connections (`pool_size=5`, `max_overflow=5` in
+  `backend/app/database.py`), so avoid running many laptops, the hosted app and
+  `alembic` against the same project at the same time; if you see "max clients
+  reached", stop the extra local backends.
 
 If the password contains special characters (`@`, `:`, `/`, `#`, `%`),
 URL-encode them in the string.
@@ -193,7 +198,7 @@ cd backend
 source .venv/bin/activate
 # Session pooler string, postgresql+asyncpg:// scheme. Set it only in this
 # shell; don't save it in a committed file.
-export DATABASE_URL_DIRECT='postgresql+asyncpg://postgres.<project-ref>:<db-password>@aws-0-<region>.pooler.supabase.com:5432/postgres'
+export DATABASE_URL_DIRECT='postgresql+asyncpg://postgres.<project-ref>:<db-password>@<pooler-host>.pooler.supabase.com:5432/postgres'
 alembic current        # see where the database is
 alembic upgrade head   # apply pending migrations
 ```
@@ -215,7 +220,7 @@ people deploying at once could race.
 instance warm and gives Supabase regular database activity so the free
 project isn't paused.
 
-A repo admin/maintainer sets: GitHub repo → **Settings → Secrets and
+The repo owner (`jimalvarez566`) sets: GitHub repo → **Settings → Secrets and
 variables → Actions → Variables tab → New repository variable**:
 
 - `BACKEND_URL` = `https://<backend>.onrender.com`

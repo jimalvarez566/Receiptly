@@ -14,13 +14,15 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends tesseract-ocr poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
+# Non-root runtime user. /app itself (not just the copied files) is owned by
+# it, so the app can create its local ./uploads fallback directory.
+RUN useradd --create-home --uid 10001 appuser
+
 WORKDIR /app
+RUN chown appuser:appuser /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-
-# Non-root runtime user; it owns /app so the local uploads fallback dir works.
-RUN useradd --create-home --uid 10001 appuser
 
 COPY --chown=appuser:appuser . .
 RUN chmod +x docker-entrypoint.sh

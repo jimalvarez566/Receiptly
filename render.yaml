@@ -7,6 +7,9 @@ services:
     name: receiptly-backend
     runtime: docker
     plan: free
+    # region: oregon  # pick the Render region closest to your Supabase
+    #                 # project's region (frankfurt, ohio, oregon, singapore,
+    #                 # virginia); latency between them adds to every request.
     dockerContext: ./backend
     dockerfilePath: ./backend/Dockerfile
     healthCheckPath: /health
