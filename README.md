@@ -178,7 +178,7 @@ CI: every PR runs the backend tests, frontend lint and frontend build on GitHub 
 
 ## Local Setup
 
-**Prerequisites:** Python 3.11+, PostgreSQL 15, Tesseract OCR, Node.js 18+
+**Prerequisites:** Python 3.11+, PostgreSQL 15, Tesseract OCR, Node.js 20.19+
 
 ### Backend
 

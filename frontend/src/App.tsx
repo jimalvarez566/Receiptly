@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom'
 import { AuthProvider } from '@/auth/AuthProvider'
 import { useAuth } from '@/auth/authContext'
 import { TenantProvider } from '@/auth/TenantProvider'
@@ -16,6 +16,12 @@ import { Policies } from '@/pages/Policies'
 import { Team } from '@/pages/Team'
 import { Join } from '@/pages/Join'
 import { getPendingInvite } from '@/lib/pendingInvite'
+
+// Remount the detail page per receipt so no per-receipt state carries over.
+function ReceiptDetailRoute() {
+  const { id } = useParams()
+  return <ReceiptDetail key={id} />
+}
 
 function AdminOnly({ children }: { children: React.ReactNode }) {
   const { isAdmin } = useRole()
@@ -47,7 +53,7 @@ function AuthedRoutes() {
       <Route element={<Layout />}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/receipts" element={<ReceiptsList />} />
-        <Route path="/receipts/:id" element={<ReceiptDetail />} />
+        <Route path="/receipts/:id" element={<ReceiptDetailRoute />} />
         <Route path="/upload" element={<Upload />} />
         <Route path="/policies" element={<AdminOnly><Policies /></AdminOnly>} />
         <Route path="/team" element={<AdminOnly><Team /></AdminOnly>} />
