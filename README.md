@@ -174,6 +174,8 @@ link from `GET /api/v1/receipts/{id}/image-url`.
 ### Tests
 The backend test suite (pytest) covers the fraud scorer, policy rules, hashing, auth, tenants and roles, policy editing, signed image URLs and invitations. Run it with `pytest` from `backend/`.
 
+CI: every PR runs the backend tests, frontend lint and frontend build on GitHub Actions (`.github/workflows/ci.yml`).
+
 ## Local Setup
 
 **Prerequisites:** Python 3.11+, PostgreSQL 15, Tesseract OCR, Node.js 18+
