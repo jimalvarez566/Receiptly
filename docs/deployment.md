@@ -1,59 +1,87 @@
-# Deploying Receiptly (class presentation runbook)
+# Presentation setup: laptop + tunnel + Vercel
 
-This guide takes the team from "runs on my laptop" to a hosted demo:
-
-| Piece    | Host                         | Cost | Config in repo                         |
-|----------|------------------------------|------|----------------------------------------|
-| Backend  | Render web service (Docker)  | Free | `render.yaml`, `backend/Dockerfile`    |
-| Frontend | Vercel (Vite preset)         | Free | `frontend/vercel.json`                 |
-| DB/Auth/Storage | Existing Supabase project | Free | (dashboard only)                   |
-| Keep-alive | GitHub Actions             | Free | `.github/workflows/keepalive.yml`      |
+For the class presentation there is **no hosted backend**. The backend runs on
+a team member's laptop and is shared through a temporary public Cloudflare
+quick tunnel. The frontend is hosted on Vercel and calls the backend through
+the tunnel URL. Supabase (database, auth, storage) is already hosted.
 
 Placeholders used below — replace them with your own values, and **never
-commit real values** to the repo:
+commit real values** (keys, project refs, passwords, URLs) to the repo:
 
 - `<project-ref>` — the Supabase project reference (the subdomain of your Supabase URL)
 - `<pooler-host>` — the pooler host prefix from the dashboard, e.g. `aws-0-<region>` or `aws-1-<region>`
 - `<db-password>` — the database password
-- `https://<backend>.onrender.com` — your Render URL
+- `https://<tunnel>.trycloudflare.com` — the URL `cloudflared` prints
 - `https://<frontend>.vercel.app` — your Vercel URL
 
-Do the steps in order: Render first (so you know the backend URL), then
-Vercel (so you know the frontend URL), then go back and set `CORS_ORIGINS`
-on Render and the Supabase Auth URLs.
+---
+
+## 1. What runs where
+
+```
+ browser
+   |
+   v
+ Vercel (React frontend, static build)
+   |  API calls to VITE_API_URL
+   v
+ Cloudflare quick tunnel  https://<tunnel>.trycloudflare.com
+   |  (cloudflared on the laptop, connects out to Cloudflare)
+   v
+ Laptop: FastAPI backend + PaddleOCR   http://localhost:8000
+   |
+   v
+ Supabase: Postgres + Auth + Storage
+```
+
+The browser also talks to Supabase directly for sign-in (using the anon key).
+Everything that needs the laptop (uploads, OCR, fraud analysis, team and policy
+APIs) stops working if the laptop or the tunnel is down.
 
 ---
 
-## 0. Accounts and who has to click what
+## 2. One-time laptop setup
 
-- **Render** and **Vercel**: sign up with GitHub (free "Hobby"/free plans).
-- **The GitHub repo is owned by `jimalvarez566`.** Render and Vercel deploy
-  through their GitHub apps, and installing a GitHub app on a repo can only be
-  approved by the repo owner, **`jimalvarez566`**. A collaborator with write
-  access *cannot* link the repo alone. Pick one:
-  1. **Owner deploys** (simplest): the owner creates the Render and Vercel
-     projects from their own accounts and invites teammates to them.
-  2. **Owner authorizes**: a teammate starts the import, picks "Configure
-     GitHub App", and requests access; the owner approves the request on
-     GitHub (Settings → Applications / the email GitHub sends).
-- **Supabase**: whoever is an owner/admin of the Supabase project copies the
-  keys and edits Auth settings.
-- **GitHub repo variables** (keep-alive): set by the repo owner (`jimalvarez566`).
+The laptop that will run the demo needs all of this done **at least a day
+before** the presentation.
 
----
+### 2.1 Python environment
 
-## 1. Values you need from Supabase
+Python 3.11, 3.12 or 3.13.
 
-All in the Supabase dashboard for the existing project:
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
 
-| Variable | Where in Supabase | Goes to |
-|----------|-------------------|---------|
-| `SUPABASE_URL` | Project Settings → Data API (Project URL), `https://<project-ref>.supabase.co` | Render, Vercel (`VITE_SUPABASE_URL`) |
-| `SUPABASE_JWT_SECRET` | Project Settings → JWT Keys (legacy JWT secret) | Render only |
-| `SUPABASE_SERVICE_ROLE_KEY` | Project Settings → API Keys → `service_role` (secret) | **Render only** |
-| anon / publishable key | Project Settings → API Keys → `anon` (public) | Vercel (`VITE_SUPABASE_ANON_KEY`) |
-| Database connection string | **Connect** button (top bar) → Connection string → **Session pooler** | Render (`DATABASE_URL`) |
-| Storage bucket | Storage → bucket `receipts` (private) — should already exist | Render (`SUPABASE_STORAGE_BUCKET`) |
+PaddleOCR/Paddle is large: about **1.3 GB on disk** for the packages, plus
+about 30 MB of models that are downloaded the **first time a receipt is
+processed**. Free up disk space first, and process one receipt while you have
+good internet so the models are cached before the demo. PaddleOCR peaks at
+around 1 GB of RAM, which is fine on a laptop.
+
+### 2.2 Backend `.env`
+
+```bash
+cp .env.example .env     # inside backend/
+```
+
+Fill in the values (the `.env` file is git-ignored; never commit it):
+
+| Variable | Where it comes from |
+|----------|---------------------|
+| `DATABASE_URL`, `DATABASE_URL_DIRECT` | Supabase **Connect** button → Connection string → **Session pooler**, see below |
+| `SUPABASE_URL` | Project Settings → Data API (Project URL), `https://<project-ref>.supabase.co` |
+| `SUPABASE_JWT_SECRET` | Project Settings → JWT Keys (legacy JWT secret) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Project Settings → API Keys → `service_role` (secret). Backend only; never in the frontend |
+| `SUPABASE_STORAGE_BUCKET` | `receipts` (private bucket, should already exist) |
+| `DEBUG` | `false` |
+| `SECRET_KEY` | any long random string |
+| `CORS_ORIGINS` | comma-separated: the Vercel URL **and** `http://localhost:5173`, e.g. `https://<frontend>.vercel.app,http://localhost:5173` |
+
+Restart the backend after any `.env` edit.
 
 ### Which database connection string?
 
@@ -72,105 +100,119 @@ retype it from this guide:
 postgresql+asyncpg://postgres.<project-ref>:<db-password>@<pooler-host>.pooler.supabase.com:5432/postgres
 ```
 
+Use the same string for `DATABASE_URL` and `DATABASE_URL_DIRECT`.
+
 Why this one:
 
 - **Direct connection** (`db.<project-ref>.supabase.co:5432`) is **IPv6-only**
-  on free projects. Render's free instances (and many laptops/campus networks)
-  only have IPv4, so it fails with "network unreachable"/DNS errors.
+  on free projects. Many laptops and campus networks only have IPv4, so it
+  fails with "network unreachable"/DNS errors.
 - **Transaction pooler** (same host, port **6543**) does not support the
   prepared statements asyncpg uses by default, which causes intermittent
   "prepared statement does not exist" errors. Not recommended here.
 - **Session pooler** (pooler host, port **5432**) is IPv4 and works with
   asyncpg. The free session pooler has a per-pool **client limit**. The app's
   pool allows up to 10 connections (`pool_size=5`, `max_overflow=5` in
-  `backend/app/database.py`), so avoid running many laptops, the hosted app and
-  `alembic` against the same project at the same time; if you see "max clients
+  `backend/app/database.py`), so avoid running several backends and `alembic`
+  against the same project at the same time; if you see "max clients
   reached", stop the extra local backends.
 
 If the password contains special characters (`@`, `:`, `/`, `#`, `%`),
 URL-encode them in the string.
 
+### 2.3 Database migrations
+
+Run migrations from the laptop (once now, and again whenever the schema
+changes). Alembic uses `DATABASE_URL_DIRECT` when set, otherwise
+`DATABASE_URL`. Double-check which database your `.env` points at first.
+
+```bash
+cd backend
+source .venv/bin/activate
+alembic current        # see where the database is
+alembic upgrade head   # apply pending migrations
+```
+
+The backend never migrates automatically.
+
+### 2.4 Start the backend
+
+```bash
+cd backend
+source .venv/bin/activate
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+Check it: <http://localhost:8000/health> should return ok, and
+<http://localhost:8000/health/db> should return `{"status":"ok"}` (it runs a
+trivial query against Supabase; a 503 means the database is unreachable).
+
+You do not need `--no-proxy-headers` locally. Uvicorn's default only trusts
+proxy headers from `127.0.0.1`, which is where `cloudflared` connects from.
+The rate limiter does not depend on that setting: it reads the
+`X-Forwarded-For` header itself and keys on the **rightmost** entry, which is
+the address the tunnel/proxy appended (`backend/app/ratelimit.py`). A client
+can only add entries to the left, so it cannot dodge the limit with a fake
+header. Without the header (direct local access) it keys on the peer address.
+
+### 2.5 Install and start the tunnel
+
+```bash
+brew install cloudflared
+cloudflared tunnel --url http://localhost:8000
+```
+
+No account is needed. After a few seconds it prints a line like
+`https://<tunnel>.trycloudflare.com`. Copy that URL; it is your backend's
+public address. Test it: open `https://<tunnel>.trycloudflare.com/health/db`
+from your phone (on cellular) to prove it works from outside your Wi-Fi.
+
+**The URL changes every time you restart the tunnel.** Keep the tunnel
+terminal open for the whole presentation.
+
+### 2.6 Keep the laptop awake
+
+- Plugged in to power, on reliable Wi-Fi (or Ethernet).
+- Prevent sleep: run `caffeinate -dimsu` in another terminal (leave it
+  running), or set System Settings → Displays/Battery → prevent automatic
+  sleeping when the display is off. Also disable the screensaver lock if you
+  will walk away.
+- Close other heavy apps; PaddleOCR peaks around 1 GB of RAM.
+
 ---
 
-## 2. Backend on Render
+## 3. Vercel (frontend)
 
-### Option A — Blueprint (uses `render.yaml`)
+**Who has to click:** the repo owner (`jimalvarez566`) must authorize the
+Vercel GitHub app / import the repo. A collaborator with write access cannot
+link it alone. Alternatives: the owner deploys from their own Vercel account,
+or someone forks the repo and deploys the fork.
 
-1. Render dashboard → **New → Blueprint**.
-2. Connect the GitHub repo (see section 0 about the owner), branch `main`.
-3. Render reads `render.yaml` and shows one service, `receiptly-backend`
-   (Docker, free plan, health check `/health`).
-4. Fill in the prompted secret values (they are `sync: false`, so nothing is
-   stored in git):
-   - `DATABASE_URL` — session pooler string with `postgresql+asyncpg://`
-   - `DATABASE_URL_DIRECT` — leave empty, or the same string (only used if you
-     turn on `RUN_MIGRATIONS`)
-   - `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`
-   - `CORS_ORIGINS` — the Vercel URL, e.g. `https://<frontend>.vercel.app`
-     (no trailing slash; comma-separate several). If you don't know it yet,
-     put `http://localhost:5173` and update it after step 3.
-   - `GEMINI_API_KEY` — optional; leave blank to disable the AI explanation.
-   - Pre-set: `SUPABASE_STORAGE_BUCKET=receipts`, `DEBUG=false`,
-     `RUN_MIGRATIONS=false`.
-5. **Apply**. The first build takes several minutes (it installs Tesseract).
-
-### Option B — manual web service
-
-1. **New → Web Service** → pick the repo.
-2. Language/Runtime: **Docker**. Root Directory: `backend`
-   (Dockerfile path `./Dockerfile`). Instance type: **Free**.
-3. Advanced → Health Check Path: `/health`.
-4. Add the same environment variables as in Option A, with `DEBUG=false` and
-   `RUN_MIGRATIONS=false`.
-
-### Check it
-
-- `https://<backend>.onrender.com/health` → `{"status":"ok"}` (process is up)
-- `https://<backend>.onrender.com/health/db` → `{"status":"ok"}` (database
-  reachable). A `503 {"status":"unavailable"}` means the `DATABASE_URL` is
-  wrong or Supabase is paused; check the Render logs.
-
-**Never set `DEBUG=true` on Render.**
-
-### Rate limiting behind Render's proxy
-
-Every request reaches the container from Render's proxy, so the TCP peer
-address is the same for everyone. The slowapi limits (AI explanation, invite
-preview) therefore key on the **rightmost** entry of `X-Forwarded-For`, which
-is the address the hosting proxy appends (`backend/app/ratelimit.py`). A
-client can only add entries to the *left* of that header, so it can't dodge
-the limit by sending a fake one. Uvicorn's `--proxy-headers` is deliberately
-**not** used: it trusts the leftmost (client-controlled) entry.
-
-If Render puts more than one internal hop in front of the app, the rightmost
-entry may be an internal address, and then all users share one limit
-(annoying, not spoofable). **After deploying, verify on Render**: hit the
-invite preview from two different networks and check that one user's 429
-doesn't block the other. Locally, with no proxy, the limit keys on the direct
-peer address.
-
----
-
-## 3. Frontend on Vercel
-
-1. Vercel → **Add New… → Project** → import the GitHub repo (owner rules from
-   section 0 apply).
+1. Vercel → **Add New… → Project** → import the GitHub repo.
 2. **Root Directory: `frontend`**. Framework Preset: **Vite** (auto-detected;
    leave build command `npm run build` and output `dist` as the defaults).
 3. Environment Variables (Production, and Preview if you use previews):
-   - `VITE_API_URL` = `https://<backend>.onrender.com` (no trailing slash)
+   - `VITE_API_URL` = the tunnel URL, `https://<tunnel>.trycloudflare.com`
+     (no trailing slash)
    - `VITE_SUPABASE_URL` = `https://<project-ref>.supabase.co`
-   - `VITE_SUPABASE_ANON_KEY` = the **anon/publishable** key.
+   - `VITE_SUPABASE_ANON_KEY` = the **anon/publishable** key only.
      **Never** put the `service_role` key in Vercel — every `VITE_` variable
      is baked into public JavaScript that anyone can read.
 4. **Deploy**. `frontend/vercel.json` rewrites every path to `index.html`, so
    reloading `/join`, `/receipts/12`, `/team` or `/policies` works instead of
    returning 404.
-5. `VITE_*` values are read at **build** time: after changing them, redeploy
-   (Deployments → … → Redeploy).
 
-Then go back to Render and set `CORS_ORIGINS` to the Vercel URL (Render
-redeploys automatically on env changes).
+**`VITE_*` values are baked in at build time.** Every time the tunnel URL
+changes you must update `VITE_API_URL` on Vercel and **redeploy** (Deployments
+→ … → Redeploy; takes a couple of minutes). Update `CORS_ORIGINS` in the
+backend `.env` (and restart the backend) only if the **Vercel URL** changed,
+not when the tunnel URL changes.
+
+Ways to avoid a changing URL (not verified by us — check current terms and
+limits before relying on them):
+
+- A Cloudflare **named tunnel**: free, but needs a domain you control.
+- Another tunnel service that offers a fixed address.
 
 ---
 
@@ -187,132 +229,113 @@ to localhost.
 
 ---
 
-## 5. Database migrations
+## 5. Presentation-day checklist
 
-The hosted backend does **not** migrate automatically. Run migrations from a
-laptop when the schema changes (and once now, if the Supabase database isn't
-already at the latest revision):
+Do these in order. Rough times in brackets.
+
+1. **The day before:** open the Supabase dashboard; if the project is paused,
+   restore it (can take a few minutes). Process one receipt so the OCR models
+   are cached. Run through section 7 once end to end.
+2. **One hour before** — laptop: plug in, connect to reliable Wi-Fi, start
+   `caffeinate -dimsu`, activate the venv, start the backend (section 2.4)
+   [1 min]. Check `http://localhost:8000/health/db`.
+3. Start the tunnel (section 2.5) and copy the printed URL [under 1 min].
+4. Set `VITE_API_URL` on Vercel to that URL and **redeploy** [2–3 min]. Wait for
+   the deployment to finish.
+5. Run the verification checklist (section 7) against the Vercel URL [5 min].
+6. **If the tunnel URL changes mid-demo** (tunnel restarted, laptop
+   reconnected): repeat steps 3–4. The frontend is broken until the redeploy
+   finishes, so switch to the backup (below) and talk over it, or use the
+   local fallback (section 6) which needs no redeploy.
+7. **Who holds the laptop:** one named person owns it and the terminals
+   (backend, tunnel, caffeinate). Don't close the lid, don't switch networks,
+   don't reboot. Everyone else uses their own devices as clients.
+8. **Backup:** record a screen recording of the full flow (login, upload,
+   fraud analysis, team invite, policies) and keep screenshots of each key
+   screen, saved on a second device and printed or in the slides, so the demo
+   can continue if the network fails.
+
+---
+
+## 6. Fallback: no Vercel
+
+Run both frontend and backend on the laptop. Nothing depends on the tunnel or
+a redeploy.
 
 ```bash
-cd backend
-source .venv/bin/activate
-# Session pooler string, postgresql+asyncpg:// scheme. Set it only in this
-# shell; don't save it in a committed file.
-export DATABASE_URL_DIRECT='postgresql+asyncpg://postgres.<project-ref>:<db-password>@<pooler-host>.pooler.supabase.com:5432/postgres'
-alembic current        # see where the database is
-alembic upgrade head   # apply pending migrations
+# terminal 1 — backend (section 2.4)
+cd backend && source .venv/bin/activate
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+# terminal 2 — frontend, pointed at the local backend
+cd frontend
+# in frontend/.env.local: VITE_API_URL=http://localhost:8000 plus the two VITE_SUPABASE_* values
+npm install
+npm run dev -- --host
+# opens at http://localhost:5173 (the --host flag also prints a LAN address)
 ```
 
-Alembic uses `DATABASE_URL_DIRECT` when it is set (otherwise `DATABASE_URL`).
-Double-check which database you are pointing at before `upgrade`.
-
-**Optional:** set `RUN_MIGRATIONS=true` on Render (and `DATABASE_URL_DIRECT`)
-to run `alembic upgrade head` on every container start. Leave it `false`
-normally: a failed migration then blocks the app from starting, and two
-people deploying at once could race.
-
----
-
-## 6. Keep-alive (GitHub Actions)
-
-`.github/workflows/keepalive.yml` pings the backend (`/health` and
-`/health/db`) and the frontend every 10 minutes. That keeps the Render
-instance warm and gives Supabase regular database activity so the free
-project isn't paused.
-
-The repo owner (`jimalvarez566`) sets: GitHub repo → **Settings → Secrets and
-variables → Actions → Variables tab → New repository variable**:
-
-- `BACKEND_URL` = `https://<backend>.onrender.com`
-- `FRONTEND_URL` = `https://<frontend>.vercel.app`
-
-These are plain variables, not secrets. Until `BACKEND_URL` is set the job
-is skipped (no runner even starts). Check it under **Actions → keep-alive →
-Run workflow**. A red run means the backend was unreachable or the database
-check returned 503 after all retries.
-
-Notes:
-
-- **Free instance hours.** Render gives each workspace **750 free instance
-  hours per month**. Pinging 24/7 keeps the instance awake ~744 hours a month,
-  which uses almost all of it. If the owner's Render workspace runs other free
-  services, only turn keep-alive on around the presentation (set
-  `BACKEND_URL` a day or two before, delete the variable afterwards).
-- GitHub runs schedules only from the default branch (so the workflow must be
-  merged into `main`), and scheduled runs can be delayed by several minutes.
-- On public repos GitHub **disables scheduled workflows after 60 days with no
-  repo activity**. Re-enable it from the Actions tab if that happens.
+`http://localhost:5173` is already in `CORS_ORIGINS` (section 2.2). To let
+other people try it, either have them join the same Wi-Fi and use the printed
+LAN address (add that origin to `CORS_ORIGINS` and restart the backend), or
+start a **second tunnel** for the frontend: `cloudflared tunnel --url
+http://localhost:5173`, and add its URL to `CORS_ORIGINS` and to the Supabase
+Auth Redirect URLs.
 
 ---
 
-## 7. Free-tier caveats
+## 7. Verify the hosted frontend
 
-- **Render free** instances sleep after ~15 minutes without traffic. The next
-  request wakes them and takes **about a minute**. They have 512 MB RAM.
-- **Supabase free** projects are **paused after about a week of inactivity**;
-  a paused project must be restored from the dashboard (takes a few minutes).
-  Keep-alive helps, but check the dashboard before presenting.
-- **PaddleOCR**: Evan's switch to PaddleOCR (branch `anomaly-detect`) needs
-  far more memory than the free 512 MB instance (model loading alone exceeds
-  it). If that lands, the backend will need a paid instance or the OCR must
-  stay on Tesseract for the hosted demo.
+Open the Vercel URL and check:
 
----
+- [ ] Log in (and the page survives a browser reload on a deep link like `/receipts/12`)
+- [ ] Create a business
+- [ ] Upload a receipt; OCR fields appear (the first one is slower while models load)
+- [ ] Fraud analysis / flags show on the receipt
+- [ ] The receipt image is visible
+- [ ] Team: create an invite and open the invite link in a **private window**
+- [ ] Policies page loads and a rule can be edited
+- [ ] `GET https://<tunnel>.trycloudflare.com/health/db` returns `{"status":"ok"}`
 
-## 8. Presentation-day checklist
-
-- [ ] The day before: Supabase dashboard shows the project as **active** (not paused).
-- [ ] The day before: run the "Verify the hosted app" checklist below.
-- [ ] **10 minutes before**: open `https://<backend>.onrender.com/health/db`
-      and wait for `{"status":"ok"}` (wakes Render + checks the DB).
-- [ ] Open the Vercel URL and **log in once** with the demo account.
-- [ ] Have the demo receipts ready on the presenting laptop.
-- [ ] Have the **local fallback** (section 10) ready to start.
+If the browser console shows CORS errors, `CORS_ORIGINS` doesn't list the
+exact Vercel origin (scheme and host, no trailing slash); fix it and restart
+the backend. If requests go to an old tunnel URL, `VITE_API_URL` wasn't
+updated or the redeploy hasn't finished.
 
 ---
 
-## 9. Verify the hosted app
+## 8. What stops working, and Supabase pausing
 
-- [ ] `/health` and `/health/db` both return `{"status":"ok"}`.
-- [ ] Sign up / log in on the Vercel URL (confirmation email links back to Vercel).
-- [ ] Create a business.
-- [ ] Upload a receipt; it is processed by OCR.
-- [ ] Open the receipt: the fraud analysis (score and flags) shows.
-- [ ] The receipt image loads (signed Supabase Storage URL).
-- [ ] Reload the page on `/receipts/<id>`: no 404.
-- [ ] Team: create an invite link, open it in a **private window**, sign up
-      as another user, and join the business.
-- [ ] Policies: view and edit a rule as an admin.
-- [ ] Browser devtools console shows no CORS errors.
+- **Laptop sleeps, loses Wi-Fi, or the backend/tunnel terminal is closed:**
+  the Vercel site still loads, but sign-in works only for Supabase itself and
+  every backend call (uploads, receipts, team, policies) fails. A restarted
+  tunnel gets a new URL, so you must update `VITE_API_URL` and redeploy.
+- **Supabase free projects pause after about a week of inactivity.** There is
+  no keep-alive job any more, so unpause the project before the demo and open
+  the dashboard a day before. While paused, `/health/db` returns 503 and
+  nothing works.
+- The tunnel is a quick, temporary tunnel with no uptime guarantee.
 
 ---
 
-## 10. Fallback: local app + temporary public tunnel
+## 9. If you host the backend later
 
-If the hosted app misbehaves, run everything locally (see the README's Local
-Setup) and, if the audience needs a link, expose it with a temporary tunnel,
-e.g. Cloudflare's quick tunnels (no account needed):
+Not needed for the presentation. If the backend moves to a hosting service:
 
-```bash
-# terminal 1 — backend
-cd backend && uvicorn app.main:app --port 8000
-# terminal 2 — tunnel for the backend; note the https://....trycloudflare.com URL
-cloudflared tunnel --url http://localhost:8000
-# terminal 3 — frontend, pointed at the backend tunnel
-cd frontend && VITE_API_URL=https://<backend-tunnel>.trycloudflare.com npm run dev
-# terminal 4 — tunnel for the frontend
-cloudflared tunnel --url http://localhost:5173
-```
-
-Then:
-
-- add the **frontend tunnel URL** to `CORS_ORIGINS` in `backend/.env` and
-  restart the backend;
-- the frontend must use the **backend tunnel URL** as `VITE_API_URL` (as above);
-- Vite may block the unknown host — if so, run it with
-  `npm run dev -- --host` and add the tunnel host to `server.allowedHosts`
-  in `vite.config.ts` temporarily (don't commit it);
-- add the frontend tunnel URL to Supabase Auth Redirect URLs if you need sign-up
-  or invites through the tunnel.
-
-Quick tunnel URLs change every time you restart `cloudflared`.
+- It needs **at least 2 GB RAM** because of PaddleOCR (about 1 GB peak plus the
+  app). Render's free tier (512 MB) is too small; its 2 GB paid plan is about
+  $25/month. Fly.io's 2 GB shared-cpu machine was the cheapest always-on fit
+  found (about $13.39/month in December 2026; verify current pricing).
+- You need a Dockerfile. `tesseract` is **not** needed (the app uses
+  PaddleOCR), but the image needs the system libraries OpenCV/Paddle load
+  (`libgl1`, `libglib2.0-0`, `libgomp1`) and should download the OCR models at
+  build time so the first receipt isn't slow.
+- Use the session pooler string (section 2.2) because most hosts are IPv4-only.
+- Re-verify the rate-limit key behind the real proxy: hit the invite preview
+  from two networks and check that one user's 429 doesn't block the other
+  (more than one internal hop makes the limit shared).
+- Add a keep-alive ping to `/health/db` if you want to avoid Supabase pausing.
+- The old `Dockerfile`, `docker-entrypoint.sh`, `render.yaml` and the keep-alive
+  workflow are in the git history of this branch, before the commit "chore:
+  remove the Render/Docker deployment files". They were written for Tesseract
+  and need updating for PaddleOCR.

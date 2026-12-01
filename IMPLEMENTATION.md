@@ -417,13 +417,13 @@ ENABLE_AI_ANALYSIS=False
 - All AI features enabled
 
 **Production:**
-- Supabase/Render Postgres
+- Supabase Postgres
 - Environment-based feature flags
 - Gradual rollout of expensive features
 
 ### CI/CD (Future)
 - GitHub Actions for tests
-- Auto-deploy to Render on main branch push
+- Frontend auto-deploys to Vercel on push (class presentation: backend runs on a laptop behind a tunnel, see docs/deployment.md)
 - Database migrations run automatically
 
 ## Performance Targets

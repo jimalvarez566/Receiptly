@@ -23,7 +23,7 @@ Receiptly is decision support, not automation: it surfaces evidence and a risk s
 | Web frontend | React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui, React Router |
 | Mobile | Mobile capture/upload client (Fall 2026) |
 | Testing | pytest (local Postgres test database) + manual end-to-end |
-| Deployment | Render / Vercel or equivalent for the app (Fall 2026); Supabase already hosts data, auth, and files |
+| Deployment | Class presentation: backend on a laptop behind a Cloudflare tunnel, frontend on Vercel; Supabase hosts data, auth, and files |
 
 ## What's Built
 
@@ -259,7 +259,7 @@ npm run dev
 ## Deployment
 
 For the class presentation the backend runs on a laptop and is shared through a
-temporary Cloudflare tunnel; the frontend can also be hosted on Vercel. Supabase
+temporary Cloudflare tunnel, and the frontend is hosted on Vercel. Supabase
 (database, auth, storage) is already hosted. Runbook, env vars and the
 presentation-day checklist: [`docs/deployment.md`](docs/deployment.md).
 
