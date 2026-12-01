@@ -424,7 +424,7 @@ ENABLE_AI_ANALYSIS=False
 ### CI/CD (Future)
 - GitHub Actions for tests
 - Frontend auto-deploys to Vercel on push (class presentation: backend runs on a laptop behind a tunnel, see docs/deployment.md)
-- Database migrations run automatically
+- Database migrations run manually from the laptop (alembic upgrade head)
 
 ## Performance Targets
 
