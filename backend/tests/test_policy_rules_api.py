@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import Membership, PolicyRule, Receipt, Tenant
-from app.services.policy_defaults import build_default_rules
+from app.services.policy_defaults import DEFAULT_RULES, build_default_rules
 from tests.conftest import make_token
 
 URL = "/api/v1/policy-rules"
@@ -61,7 +61,7 @@ async def test_admin_lists_the_business_rules(client, db_session, user_a_id, use
     resp = await client.get(URL, headers=_h(user_a_id, t.id))
     assert resp.status_code == 200
     body = resp.json()
-    assert len(body) == 6
+    assert len(body) == len(DEFAULT_RULES)
     assert [r["id"] for r in body] == sorted(r["id"] for r in body)
     assert {"id", "rule_name", "rule_type", "severity", "parameters", "is_active", "created_at"} <= set(body[0])
 
@@ -78,7 +78,7 @@ async def test_list_excludes_other_business_rules(client, db_session, user_a_id,
     resp = await client.get(URL, headers=_h(user_a_id, t1.id))
     assert resp.status_code == 200
     body = resp.json()
-    assert len(body) == 6
+    assert len(body) == len(DEFAULT_RULES)
     b_ids = {r.id for r in await _rules(db_session, t2.id)}
     assert not {r["id"] for r in body} & b_ids
     assert "B-only secret rule" not in {r["rule_name"] for r in body}
@@ -125,7 +125,7 @@ async def test_admin_creates_rule_of_each_known_type(
     assert body["rule_name"] == "My rule"
     assert body["rule_type"] == rule_type
     assert body["is_active"] is True
-    assert len(await _rules(db_session, t.id)) == 7
+    assert len(await _rules(db_session, t.id)) == len(DEFAULT_RULES) + 1
 
 
 async def test_create_inactive_rule_with_is_active_false(client, db_session, user_a_id, user_b_id):
@@ -257,7 +257,7 @@ async def test_delete_removes_rule_and_returns_204(client, db_session, user_a_id
     resp = await client.delete(f"{URL}/{rule.id}", headers=_h(user_a_id, t.id))
     assert resp.status_code == 204
     assert resp.content == b""
-    assert len(await _rules(db_session, t.id)) == 5
+    assert len(await _rules(db_session, t.id)) == len(DEFAULT_RULES) - 1
 
 
 async def test_toggle_off_removes_flag_on_next_analysis(client, db_session, user_a_id, user_b_id):
