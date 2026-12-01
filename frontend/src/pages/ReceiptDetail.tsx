@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { useRole } from '@/auth/tenantContext'
@@ -30,8 +30,10 @@ export function ReceiptDetail() {
   const navigate = useNavigate()
 
   const [receipt, setReceipt] = useState<Receipt | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  // Keyed to the receipt id it was loaded for; a mismatch means a load is in flight.
+  const [loaded, setLoaded] = useState<{ id: string; error: string | null } | null>(null)
+  const loading = !id || loaded?.id !== id
+  const error = id && loaded?.id === id ? loaded.error : null
 
   const [actionState, setActionState] = useState<ActionState>('idle')
   const [actionError, setActionError] = useState<string | null>(null)
@@ -40,29 +42,38 @@ export function ReceiptDetail() {
   const [explainVisible, setExplainVisible] = useState(false)
   const [explainLoading, setExplainLoading] = useState(false)
   const [explainError, setExplainError] = useState<string | null>(null)
-  const [explanationInitialized, setExplanationInitialized] = useState(false)
+  const explanationInitialized = useRef(false)
+
+  // Pre-populate the explanation from the first receipt received after a
+  // (re)initialization: the initial GET, or the response to a re-analyze.
+  const initExplanation = useCallback((r: Receipt) => {
+    if (explanationInitialized.current) return
+    explanationInitialized.current = true
+    if (r.explanation) {
+      setExplanation(r.explanation)
+      setExplainVisible(true)
+    }
+  }, [])
 
   useEffect(() => {
     if (!id) return
-    setLoading(true)
-    setError(null)
+    let cancelled = false
     api
       .getReceipt(Number(id))
-      .then(setReceipt)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load'))
-      .finally(() => setLoading(false))
-  }, [id])
-
-  // Pre-populate explanation from initial GET response (once per receipt load)
-  useEffect(() => {
-    if (receipt && !explanationInitialized) {
-      setExplanationInitialized(true)
-      if (receipt.explanation) {
-        setExplanation(receipt.explanation)
-        setExplainVisible(true)
-      }
+      .then((r) => {
+        if (cancelled) return
+        setReceipt(r)
+        initExplanation(r)
+        setLoaded({ id, error: null })
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setLoaded({ id, error: err instanceof Error ? err.message : 'Failed to load' })
+      })
+    return () => {
+      cancelled = true
     }
-  }, [receipt, explanationInitialized])
+  }, [id, initExplanation])
 
   const runAction = async (fn: () => Promise<Receipt>) => {
     setActionState('loading')
@@ -83,8 +94,12 @@ export function ReceiptDetail() {
     setExplanation(null)
     setExplainVisible(false)
     setExplainError(null)
-    setExplanationInitialized(false)
-    runAction(() => api.analyzeReceipt(Number(id)))
+    explanationInitialized.current = false
+    runAction(async () => {
+      const updated = await api.analyzeReceipt(Number(id))
+      initExplanation(updated)
+      return updated
+    })
   }
 
   const handleExplain = async () => {

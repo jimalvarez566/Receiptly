@@ -27,20 +27,30 @@ export function ReceiptsList() {
 
   const [receipts, setReceipts] = useState<Receipt[]>([])
   const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  // Keyed to the page/filter it was loaded for; a key mismatch means a load is in flight.
+  const requestKey = `${page}|${status}`
+  const [loaded, setLoaded] = useState<{ key: string; error: string | null } | null>(null)
+  const loading = loaded?.key !== requestKey
+  const error = loaded?.key === requestKey ? loaded.error : null
 
   useEffect(() => {
-    setLoading(true)
-    setError(null)
+    const key = `${page}|${status}`
+    let cancelled = false
     api
       .listReceipts(page, PAGE_SIZE, status || undefined)
       .then((data) => {
+        if (cancelled) return
         setReceipts(data.receipts)
         setTotal(data.total)
+        setLoaded({ key, error: null })
       })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load'))
-      .finally(() => setLoading(false))
+      .catch((err) => {
+        if (cancelled) return
+        setLoaded({ key, error: err instanceof Error ? err.message : 'Failed to load' })
+      })
+    return () => {
+      cancelled = true
+    }
   }, [page, status])
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
