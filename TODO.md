@@ -34,10 +34,11 @@
 - [ ] Add data visualization (charts, heatmaps)
 
 ### Month 3: Production Features
-- [ ] Add user authentication (JWT)
+- [x] Add user authentication (JWT)
 - [ ] Build fraud review workflow UI
 - [ ] Implement export functionality (CSV, PDF)
 - [ ] Add API rate limiting
+- [ ] Preview-invite rate limit keys on the client address; behind a proxy use X-Forwarded-For / a trusted-proxy setting (also applies to the other slowapi limits)
 - [ ] Optimize database queries with indexes
 - [ ] Set up monitoring and logging
 
@@ -53,17 +54,20 @@
 ## Ideas for Future (Post-Graduation)
 - [ ] Mobile app (React Native)
 - [ ] Integration with Expensify/Concur APIs
-- [ ] Multi-tenant support (company accounts)
+- [x] Multi-tenant support (company accounts)
 - [ ] Real-time fraud alerts (email/Slack)
 - [ ] Custom ML model training on company data
 - [ ] Notion/Linear export integration
 
 ## Next (Phase 2 hardening of multi-tenancy)
 - [ ] Add Row-Level Security policies on tenant tables (defense-in-depth)
-- [ ] Enforce roles (admin vs member) on tenant + policy_rule endpoints
-- [ ] Invitation tokens + emails for users without a Supabase account yet
-- [ ] Serve receipt images to the frontend via short-lived signed URLs
-- [ ] Handle GoTrue admin-list pagination in lookup_user_id_by_email
+- [x] Enforce roles (admin vs member) on tenant + policy_rule endpoints (receipts + member endpoints done; policy-rule endpoints will use `require_admin` when added)
+- [x] Company-specific policy editing and limits (admin-only Policies page: edit limits, toggle, add, delete)
+- [x] Invitation links for users without a Supabase account yet
+- [ ] Email invitations through a custom SMTP provider (Supabase's built-in email only reaches team members)
+- [x] Serve receipt images to the frontend via short-lived signed URLs
+- [x] Handle GoTrue admin-list pagination in lookup_user_id_by_email
+- [ ] Let members tag other attendees on a shared receipt (visibility + duplicate handling)
 
 ## Done ✅
 

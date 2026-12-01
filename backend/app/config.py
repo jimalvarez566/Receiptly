@@ -36,10 +36,14 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str = ""
     SUPABASE_SERVICE_ROLE_KEY: str = ""
     SUPABASE_STORAGE_BUCKET: str = "receipts"
+    RECEIPT_IMAGE_URL_TTL_SECONDS: int = 300
 
     # Database — direct connection (port 5432) is used by Alembic;
     # DATABASE_URL (may be the pooled port 6543) is used by the app runtime.
     DATABASE_URL_DIRECT: str = ""
+
+    # Invitations
+    INVITE_TTL_DAYS: int = 7
 
     # Feature Flags
     ENABLE_GEMINI_VISION: bool = False

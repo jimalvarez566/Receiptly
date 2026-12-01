@@ -1,8 +1,8 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider } from '@/auth/AuthProvider'
 import { useAuth } from '@/auth/authContext'
 import { TenantProvider } from '@/auth/TenantProvider'
-import { useTenant } from '@/auth/tenantContext'
+import { useTenant, useRole } from '@/auth/tenantContext'
 import { FullScreenSpinner } from '@/components/FullScreenSpinner'
 import { Layout } from '@/components/Layout'
 import { Login } from '@/pages/Login'
@@ -12,15 +12,29 @@ import { Upload } from '@/pages/Upload'
 import { ReceiptsList } from '@/pages/ReceiptsList'
 import { ReceiptDetail } from '@/pages/ReceiptDetail'
 import { Dashboard } from '@/pages/Dashboard'
+import { Policies } from '@/pages/Policies'
+import { Team } from '@/pages/Team'
+import { Join } from '@/pages/Join'
+import { getPendingInvite } from '@/lib/pendingInvite'
+
+function AdminOnly({ children }: { children: React.ReactNode }) {
+  const { isAdmin } = useRole()
+  return isAdmin ? <>{children}</> : <Navigate to="/" replace />
+}
 
 function AuthedRoutes() {
   const { loading, activeTenantId } = useTenant()
+  const { pathname } = useLocation()
 
   if (loading) return <FullScreenSpinner />
+
+  // A stored invite token sends the user to /join; Join clears it when done.
+  if (pathname !== '/join' && getPendingInvite() != null) return <Navigate to="/join" replace />
 
   if (activeTenantId == null) {
     return (
       <Routes>
+        <Route path="/join" element={<Join />} />
         <Route path="*" element={<SelectBusiness />} />
       </Routes>
     )
@@ -28,12 +42,15 @@ function AuthedRoutes() {
 
   return (
     <Routes>
+      <Route path="/join" element={<Join />} />
       <Route path="/select-business" element={<SelectBusiness />} />
       <Route element={<Layout />}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/receipts" element={<ReceiptsList />} />
         <Route path="/receipts/:id" element={<ReceiptDetail />} />
         <Route path="/upload" element={<Upload />} />
+        <Route path="/policies" element={<AdminOnly><Policies /></AdminOnly>} />
+        <Route path="/team" element={<AdminOnly><Team /></AdminOnly>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -50,6 +67,7 @@ function AppRoutes() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/join" element={<Join />} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     )

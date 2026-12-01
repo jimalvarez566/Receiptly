@@ -51,6 +51,12 @@ export interface Receipt {
   fraud_flags: FraudFlag[]
 }
 
+export interface ReceiptImageUrl {
+  url: string
+  expires_in: number
+  kind: 'image' | 'pdf'
+}
+
 export interface ReceiptListResponse {
   receipts: Receipt[]
   total: number
@@ -65,7 +71,7 @@ export interface ReviewResponse extends Receipt {
 export interface Membership {
   tenant_id: number
   name: string
-  role: string
+  role: 'admin' | 'member'
 }
 
 export interface MeResponse {
@@ -80,24 +86,161 @@ export interface TenantResponse {
   created_at: string
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+async function toApiError(res: Response): Promise<ApiError> {
+  let message = `Request failed (${res.status})`
+  try {
+    const body = await res.json()
+    const detail = body?.detail
+    if (typeof detail === 'string' && detail) {
+      message = detail
+    } else if (Array.isArray(detail)) {
+      const msgs = detail
+        .map((d) => (typeof d?.msg === 'string' ? d.msg : null))
+        .filter((m): m is string => m !== null)
+      if (msgs.length > 0) message = msgs.join('; ')
+    }
+  } catch {
+    /* non-JSON body: keep fallback */
+  }
+  return new ApiError(res.status, message)
+}
+
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  opts: { auth?: boolean } = {},
+): Promise<T> {
+  const auth = opts.auth !== false
   const res = await fetch(`${BASE_URL}${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
-      ...(await authHeaders()),
+      ...(auth ? await authHeaders() : {}),
       ...init?.headers,
     },
   })
   if (!res.ok) {
-    await handleUnauthorized(res)
-    const text = await res.text()
-    throw new Error(`${res.status}: ${text}`)
+    if (auth) await handleUnauthorized(res)
+    throw await toApiError(res)
   }
+  if (res.status === 204) return undefined as T
   return res.json()
 }
 
+export type RuleType =
+  | 'amount_limit'
+  | 'future_date'
+  | 'vendor_category'
+  | 'round_number'
+  | 'short_window_duplicate'
+
+export interface PolicyRule {
+  id: number
+  rule_name: string
+  rule_type: string
+  severity: 'low' | 'medium' | 'high'
+  parameters: Record<string, unknown>
+  is_active: boolean
+  created_at: string
+}
+
+export type InviteRole = 'admin' | 'member'
+export type InviteStatus = 'pending' | 'used' | 'revoked' | 'expired'
+
+export interface Invitation {
+  id: number
+  role: InviteRole
+  status: InviteStatus
+  created_at: string
+  expires_at: string
+  created_by_user_id: string
+  accepted_by_user_id: string | null
+}
+
+export interface InvitationCreated {
+  id: number
+  role: InviteRole
+  expires_at: string
+  token: string
+}
+
+export interface InvitationPreview {
+  tenant_name: string
+  role: InviteRole
+  expires_at: string
+}
+
+export interface InvitationAccepted {
+  tenant_id: number
+  tenant_name: string
+  role: InviteRole
+  already_member: boolean
+}
+
 export const api = {
+  listPolicyRules: (): Promise<PolicyRule[]> => request('/api/v1/policy-rules'),
+
+  createPolicyRule: (body: {
+    rule_name: string
+    rule_type: RuleType
+    severity: PolicyRule['severity']
+    parameters: Record<string, unknown>
+    is_active?: boolean
+  }): Promise<PolicyRule> =>
+    request('/api/v1/policy-rules', { method: 'POST', body: JSON.stringify(body) }),
+
+  updatePolicyRule: (
+    id: number,
+    body: Partial<Pick<PolicyRule, 'rule_name' | 'severity' | 'parameters' | 'is_active'>>,
+  ): Promise<PolicyRule> =>
+    request(`/api/v1/policy-rules/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+
+  deletePolicyRule: (id: number): Promise<void> =>
+    request(`/api/v1/policy-rules/${id}`, { method: 'DELETE' }),
+
+  updateMemberRole: (
+    tenantId: number,
+    userId: string,
+    role: 'admin' | 'member',
+  ): Promise<{ user_id: string; role: 'admin' | 'member' }> =>
+    request(`/api/v1/tenants/${tenantId}/members/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
+
+  createInvitation: (tenantId: number, role: InviteRole): Promise<InvitationCreated> =>
+    request(`/api/v1/tenants/${tenantId}/invitations`, {
+      method: 'POST',
+      body: JSON.stringify({ role }),
+    }),
+
+  listInvitations: (tenantId: number): Promise<Invitation[]> =>
+    request(`/api/v1/tenants/${tenantId}/invitations`),
+
+  revokeInvitation: (tenantId: number, id: number): Promise<void> =>
+    request(`/api/v1/tenants/${tenantId}/invitations/${id}`, { method: 'DELETE' }),
+
+  // The token travels in the JSON body only, never in a URL.
+  // Public endpoint: no auth headers and no 401 sign-out handling.
+  previewInvitation: (token: string): Promise<InvitationPreview> =>
+    request(
+      '/api/v1/invitations/preview',
+      { method: 'POST', body: JSON.stringify({ token }) },
+      { auth: false },
+    ),
+
+  acceptInvitation: (token: string): Promise<InvitationAccepted> =>
+    request('/api/v1/invitations/accept', { method: 'POST', body: JSON.stringify({ token }) }),
+
   getMe: (): Promise<MeResponse> => request('/api/v1/auth/me'),
 
   createTenant: (name: string): Promise<TenantResponse> =>
@@ -113,14 +256,15 @@ export const api = {
     })
     if (!res.ok) {
       await handleUnauthorized(res)
-      const text = await res.text()
-      throw new Error(`${res.status}: ${text}`)
+      throw await toApiError(res)
     }
     return res.json()
   },
 
   getReceipt: (id: number): Promise<Receipt> =>
     request(`/api/v1/receipts/${id}`),
+  getReceiptImageUrl: (id: number): Promise<ReceiptImageUrl> =>
+    request(`/api/v1/receipts/${id}/image-url`),
 
   listReceipts: (page = 1, pageSize = 20, status?: string): Promise<ReceiptListResponse> => {
     const params = new URLSearchParams({ page: String(page), per_page: String(pageSize) })

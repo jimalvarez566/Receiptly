@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { api } from '@/lib/api'
-import type { FraudFlag, Receipt } from '@/lib/api'
+import { useRole } from '@/auth/tenantContext'
+import type { Receipt } from '@/lib/api'
 import { RiskBadge } from '@/components/RiskBadge'
 import { StatusBadge } from '@/components/StatusBadge'
+import { ReceiptImage } from '@/components/ReceiptImage'
 
 // Shadow-mode flags come from rules still being evaluated: shown, but not scored
 function isShadow(flag: FraudFlag) {
@@ -23,6 +25,7 @@ function fmtDatetime(d: string | null) {
 type ActionState = 'idle' | 'loading' | 'error'
 
 export function ReceiptDetail() {
+  const { isAdmin } = useRole()
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
 
@@ -129,10 +132,18 @@ export function ReceiptDetail() {
   const shadowCount = receipt.fraud_flags.length - scoredFlags.length
 
   const duplicateFlag = receipt.fraud_flags.find((f) => f.flag_type === 'duplicate')
-  const originalReceiptId =
+  const rawOriginalId =
     duplicateFlag?.details && typeof duplicateFlag.details === 'object'
-      ? (duplicateFlag.details as Record<string, unknown>).existing_receipt_id
+      ? (duplicateFlag.details as Record<string, unknown>).duplicate_receipt_id
       : null
+  const parsedOriginalId =
+    typeof rawOriginalId === 'number'
+      ? rawOriginalId
+      : typeof rawOriginalId === 'string' && /^\d+$/.test(rawOriginalId.trim())
+        ? Number(rawOriginalId)
+        : NaN
+  const originalReceiptId =
+    Number.isInteger(parsedOriginalId) && parsedOriginalId > 0 ? parsedOriginalId : null
 
   const isBusy = actionState === 'loading'
   const canReview = receipt.status !== 'approved' && receipt.status !== 'rejected'
@@ -163,6 +174,9 @@ export function ReceiptDetail() {
           <p className="mono text-xs text-[#404040]">#{receipt.id}</p>
         </div>
       </div>
+
+      {/* Receipt file */}
+      <ReceiptImage receiptId={receipt.id} />
 
       {/* OCR fields */}
       <section className="border border-[#262626] rounded mb-4">
@@ -296,7 +310,7 @@ export function ReceiptDetail() {
 
       {/* Actions */}
       <div className="flex items-center gap-2">
-        {canReview && (
+        {isAdmin && canReview && (
           <>
             <ActionButton onClick={approve} disabled={isBusy} variant="approve">
               Approve
@@ -307,9 +321,11 @@ export function ReceiptDetail() {
             <span className="text-[#262626]">|</span>
           </>
         )}
-        <ActionButton onClick={reanalyze} disabled={isBusy} variant="neutral">
-          {actionState === 'loading' ? 'Analyzing…' : 'Re-analyze'}
-        </ActionButton>
+        {isAdmin && (
+          <ActionButton onClick={reanalyze} disabled={isBusy} variant="neutral">
+            {actionState === 'loading' ? 'Analyzing…' : 'Re-analyze'}
+          </ActionButton>
+        )}
       </div>
 
       {actionError && (

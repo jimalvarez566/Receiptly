@@ -84,8 +84,10 @@ Dark fintech SaaS interface (Stripe/Linear aesthetic). Run locally with `npm run
 |---|---|---|
 | Dashboard | `/` | Summary cards — total, pending, approved, rejected, risk breakdown |
 | Receipts List | `/receipts` | Paginated table with status filter; click any row to open detail |
-| Receipt Detail | `/receipts/:id` | Fraud score, OCR fields, line items, fraud flags, approve/reject/re-analyze, "Why this score?" AI explanation |
+| Receipt Detail | `/receipts/:id` | Original receipt image or PDF, fraud score, OCR fields, line items, fraud flags, approve/reject/re-analyze, "Why this score?" AI explanation |
 | Upload | `/upload` | Drag-and-drop zone; redirects to detail page on success |
+| Team | `/team` | Admin only. Invitation links (create, copy, revoke) |
+| Join | `/join#token=...` | Opens an invitation link: sign up or log in, then join the business |
 
 ### API Endpoints (`/api/v1/`)
 
@@ -97,6 +99,7 @@ Dark fintech SaaS interface (Stripe/Linear aesthetic). Run locally with `npm run
 | `POST`   | `/api/v1/receipts/{id}/explain` | Generate AI explanation via Gemini 2.5 Flash; cached after first call. See `GEMINI_EXPLAINER.md`. |
 | `PATCH`  | `/api/v1/receipts/{id}/review` | Approve or reject a receipt; returns `original_receipt_id` for duplicates |
 | `GET`    | `/api/v1/receipts/{id}` | Fetch receipt with fraud flags and OCR data |
+| `GET`    | `/api/v1/receipts/{id}/image-url` | Returns a short-lived signed link to the receipt's original file (image or PDF). Members: own receipts only |
 | `GET`    | `/api/v1/receipts` | List receipts (paginated, filterable by status) |
 | `GET`    | `/api/v1/auth/me` | Current user + business memberships |
 | `POST`   | `/api/v1/tenants` | Create a business |
@@ -104,11 +107,18 @@ Dark fintech SaaS interface (Stripe/Linear aesthetic). Run locally with `npm run
 | `GET`    | `/api/v1/tenants/{id}/members` | List members of a business |
 | `POST`   | `/api/v1/tenants/{id}/members` | Add a member by email |
 | `DELETE` | `/api/v1/tenants/{id}/members/{user_id}` | Remove a member |
+| `POST`   | `/api/v1/tenants/{id}/invitations` | Create an invitation link (admin only; token returned once) |
+| `GET`    | `/api/v1/tenants/{id}/invitations` | List invitations with status (admin only; never includes tokens) |
+| `DELETE` | `/api/v1/tenants/{id}/invitations/{invitation_id}` | Revoke a pending invitation (admin only) |
+| `POST`   | `/api/v1/invitations/preview` | Public. Body `{"token": ...}` → business name, role, expiry |
+| `POST`   | `/api/v1/invitations/accept` | Login required, no `X-Tenant-ID`. Body `{"token": ...}` → joins the business |
 
 Every `/api/v1/receipts/*` route requires a Supabase JWT **and** an `X-Tenant-ID`
 header; `POST` / `GET /api/v1/tenants` require only the JWT.
 
-### Auth & multi-tenancy (September 2026)
+Interactive docs: `http://localhost:8000/docs`
+
+### Auth & multi-tenancy
 
 - Authentication is handled by Supabase Auth (GoTrue). The frontend logs in
   against Supabase and sends the resulting JWT as `Authorization: Bearer <token>`
@@ -121,20 +131,71 @@ header; `POST` / `GET /api/v1/tenants` require only the JWT.
   FastAPI verifies the JWT, checks the caller's membership in that business, and
   scopes every query by that tenant. `POST /api/v1/tenants` and
   `GET /api/v1/tenants` are the exceptions — they need only the JWT.
-- Create a business with `POST /api/v1/tenants` (you become its owner). Add
+- Create a business with `POST /api/v1/tenants` (you become its admin). Add
   teammates with `POST /api/v1/tenants/{id}/members` — they must already have a
   Supabase account.
 - Receipt images are stored in a Supabase Storage bucket named `receipts`, keyed
   by `{tenant_id}/{uuid}.{ext}`.
-- Row-Level Security is not yet enabled; tenant isolation is enforced in the
-  application layer. Adding RLS as defense-in-depth is a Phase 2 task.
+- Row-Level Security is enabled on every public table with no policies
+  (deny-all), so the public anon key can read nothing. The backend connects as
+  the `postgres` role, which bypasses RLS, so tenant isolation and roles are
+  enforced in the backend. `tests/test_rls_coverage.py` fails if a new table is
+  added without RLS enabled.
 
-Interactive docs: `http://localhost:8000/docs`
+### Roles
+
+Each membership has one of two roles:
+
+| Role     | Can do                                                                                   |
+| -------- | ---------------------------------------------------------------------------------------- |
+| `admin`  | Manage members and policies, approve/reject receipts, re-run fraud analysis, see all receipts in the business |
+| `member` | Upload receipts and see only the receipts they uploaded                                  |
+
+- Denied actions return a 403 with a specific message explaining what was refused.
+- A business must always keep at least one admin.
+- Change a role with `PATCH /api/v1/tenants/{tenant_id}/members/{user_id}` and
+  body `{"role": "admin"}` or `{"role": "member"}` (admin only).
+
+### Inviting people
+
+Admins use the **Team** page to create an invitation link for someone who may
+not have an account yet.
+
+- The link is shown once, when you create it. It works a single time and
+  expires after 7 days. Pending links can be revoked from the Team page.
+- The link is **not tied to an email address**: whoever has it can use it once,
+  so share it privately.
+- No emails are sent yet; copy the link and send it yourself.
+- The token travels in the URL fragment (`/join#token=...`) and in request
+  bodies, never in a URL path or query, so it stays out of server logs.
+
+### Editing policies
+
+Admins get a **Policies** page (hidden from members) to manage the business's
+policy rules. The five rule types are `amount_limit`, `future_date`,
+`vendor_category`, `round_number` and `short_window_duplicate`.
+
+- Edit a rule's limits and parameters, or switch a rule on or off.
+- Add a rule of an existing type (for example another `amount_limit` for a category).
+- Delete a rule; the page asks for confirmation first.
+- API: `GET/POST /api/v1/policy-rules`, `PATCH/DELETE /api/v1/policy-rules/{id}`
+  (admin only; members get a 403).
+- Changes apply to receipts analyzed afterwards. Use **Re-analyze** on older
+  receipts to evaluate them against the current rules.
+
+### Viewing receipt images
+
+The receipt detail page shows the uploaded file (image or PDF) through a signed
+link from `GET /api/v1/receipts/{id}/image-url`.
+
+- Links expire after 5 minutes (change with `RECEIPT_IMAGE_URL_TTL_SECONDS`).
+- Only people allowed to see the receipt get a link: admins for any receipt in
+  the business, members for their own receipts only.
+- Expiry stops new loads but does not recall a file a browser has already
+  loaded. To cut a file off completely, delete its Storage object.
 
 ### Tests
-149 tests covering the fraud scorer, every policy and anomaly rule type, hash computation, JWT verification (HS256 and ES256), and tenant isolation — run with `python -m pytest` from `backend/`.
-
-The DB-backed tests run against a **local** Postgres database named `fraud_detection_test` (`createdb fraud_detection_test`; override with `TEST_DATABASE_URL`). The suite refuses to run against any database whose name lacks `test`, so it cannot touch the Supabase database.
+The backend test suite (pytest) covers the fraud scorer, policy rules, hashing, auth, tenants and roles, policy editing, signed image URLs and invitations. Run it with `pytest` from `backend/`.
 
 ## Local Setup
 
