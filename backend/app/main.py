@@ -61,8 +61,8 @@ async def _select_one() -> None:
 async def health_db() -> JSONResponse:
     """Readiness check: confirm the database answers a trivial query.
 
-    Used by the keep-alive workflow (so Supabase sees activity) and for
-    monitoring. Never returns exception text or connection details.
+    Handy for monitoring and for checking that a tunnel or hosted backend
+    can reach Supabase. Never returns exception text or connection details.
     """
     try:
         await asyncio.wait_for(_select_one(), DB_HEALTH_TIMEOUT_SECONDS)
