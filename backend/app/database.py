@@ -13,7 +13,8 @@ def _make_engine(url: str, echo: bool = settings.DEBUG, **pool_kwargs):
     return create_async_engine(url, echo=echo, hide_parameters=True, **pool_kwargs)
 
 
-engine = _make_engine(settings.DATABASE_URL, pool_size=5, max_overflow=10)
+# Up to 10 connections: the Supabase free session pooler caps clients per pool.
+engine = _make_engine(settings.DATABASE_URL, pool_size=5, max_overflow=5)
 
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 

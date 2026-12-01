@@ -23,7 +23,7 @@ Receiptly is decision support, not automation: it surfaces evidence and a risk s
 | Web frontend | React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui, React Router |
 | Mobile | Mobile capture/upload client (Fall 2026) |
 | Testing | pytest (local Postgres test database) + manual end-to-end |
-| Deployment | Render / Vercel or equivalent for the app (Fall 2026); Supabase already hosts data, auth, and files |
+| Deployment | Class presentation: backend on a laptop behind a Cloudflare tunnel, frontend on Vercel; Supabase hosts data, auth, and files |
 
 ## What's Built
 
@@ -235,8 +235,12 @@ uvicorn app.main:app --reload
 Copy `backend/.env.example` to `backend/.env` and fill in, from your Supabase
 project dashboard:
 
-- `DATABASE_URL` — the **pooled** connection string (port 6543), for the app
-- `DATABASE_URL_DIRECT` — the **direct** connection string (port 5432), for Alembic
+- `DATABASE_URL` — the **session pooler** connection string (Connect → Session pooler:
+  pooler host, port 5432), with the scheme changed to `postgresql+asyncpg://`, for the app
+- `DATABASE_URL_DIRECT` — the same session pooler string, for Alembic (the direct
+  `db.<project-ref>.supabase.co` host is IPv6-only)
+- Not the transaction pooler (port 6543): it breaks asyncpg's prepared statements.
+  See [`docs/deployment.md`](docs/deployment.md#which-database-connection-string).
 - `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`
 - `SUPABASE_STORAGE_BUCKET` (default `receipts` — create this bucket, not public)
 
@@ -253,6 +257,13 @@ cp .env.example .env
 npm run dev
 # Opens at http://localhost:5173
 ```
+
+## Deployment
+
+For the class presentation the backend runs on a laptop and is shared through a
+temporary Cloudflare tunnel, and the frontend is hosted on Vercel. Supabase
+(database, auth, storage) is already hosted. Runbook, env vars and the
+presentation-day checklist: [`docs/deployment.md`](docs/deployment.md).
 
 ## Fall 2026 Roadmap (CPSC 491)
 
@@ -310,4 +321,5 @@ Integration, testing, deployment, and final documentation are collaborative.
 - [`GEMINI_EXPLAINER.md`](GEMINI_EXPLAINER.md) — spec for the "Why this score?" AI explanation feature
 - [`API.md`](API.md) — full API reference
 - [`TODO.md`](TODO.md) — full task breakdown by semester
+- [`docs/deployment.md`](docs/deployment.md) — deployment runbook (laptop + tunnel, Vercel, Supabase)
 - [`CPSC490_Final_Report.pdf`](CPSC490_Final_Report.pdf) — Spring 2026 final report

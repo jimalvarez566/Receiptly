@@ -9,7 +9,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path as PathParam, Query, Request, Response, UploadFile
 from slowapi import Limiter
-from slowapi.util import get_remote_address
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -20,6 +19,7 @@ from app.config import settings
 from app.database import get_db
 from app.models.fraud_flag import FraudFlag
 from app.models.receipt import Receipt
+from app.ratelimit import client_ip
 from app.schemas.receipt import ReceiptImageUrl, ReceiptListResponse, ReceiptResponse, ReviewRequest, ReviewResponse
 from app.services.duplicate_detector import compute_image_hash
 from app.services.fraud_detection_pipeline import run_fraud_pipeline
@@ -28,7 +28,7 @@ from app.services.gemini_explainer import call_gemini
 from app.services.ocr import extract_receipt_data
 from app.services.receipt_presenter import present_receipts
 
-limiter = Limiter(key_func=get_remote_address)
+limiter = Limiter(key_func=client_ip)
 
 logger = logging.getLogger(__name__)
 

@@ -11,7 +11,7 @@ An intelligent fraud detection system that analyzes employee expense reports usi
 
 ### Backend
 - **Framework**: FastAPI (Python 3.11+)
-- **Database**: PostgreSQL (development: local, production: Supabase/Render)
+- **Database**: PostgreSQL (development: local, production: Supabase)
 - **ORM**: SQLAlchemy with async support
 - **API Documentation**: Auto-generated OpenAPI/Swagger
 
@@ -30,9 +30,9 @@ An intelligent fraud detection system that analyzes employee expense reports usi
 - **State Management**: React hooks + Context API
 
 ### Deployment
-- **Backend**: Render.com (free tier)
+- **Backend**: laptop behind a Cloudflare tunnel for the class presentation (hosting later needs >= 2 GB RAM for PaddleOCR)
 - **Frontend**: Vercel (free tier)
-- **Database**: Supabase or Render Postgres (free tier)
+- **Database**: Supabase Postgres (free tier)
 - **File Storage**: Local filesystem (dev), Cloudflare R2 (production)
 
 ## Core Features

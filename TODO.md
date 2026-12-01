@@ -3,8 +3,8 @@
 ## Up Next (MVP Polish)
 
 ### Deployment
-- [ ] Deploy backend to Render
-- [ ] Deploy frontend to Vercel
+- [ ] Class presentation: frontend on Vercel, backend on a laptop behind a Cloudflare tunnel (runbook: docs/deployment.md)
+- [ ] Hosting the backend (needs >= 2 GB RAM for PaddleOCR) is a possible later step, out of scope for now
 - [ ] Test end-to-end with 20 sample receipts
 
 ## Semester 1 Completion (CPSC 490)
@@ -38,7 +38,7 @@
 - [ ] Build fraud review workflow UI
 - [ ] Implement export functionality (CSV, PDF)
 - [ ] Add API rate limiting
-- [ ] Preview-invite rate limit keys on the client address; behind a proxy use X-Forwarded-For / a trusted-proxy setting (also applies to the other slowapi limits)
+- [ ] Verify the rate-limit key function behind the tunnel/proxy when hosting: limits key on the rightmost X-Forwarded-For entry (app/ratelimit.py, not spoofable, independent of uvicorn --proxy-headers); with more than one proxy hop the limit may become shared. Check the invite preview from two networks (see docs/deployment.md)
 - [ ] Optimize database queries with indexes
 - [ ] Set up monitoring and logging
 
