@@ -27,6 +27,7 @@ from app.services.fraud_scorer import is_shadow
 from app.services.gemini_explainer import call_gemini
 from app.services.ocr import extract_receipt_data
 from app.services.receipt_presenter import present_receipts
+from app.services.receipt_reports import receipt_stats, receipts_to_csv
 
 limiter = Limiter(key_func=client_ip)
 
@@ -48,6 +49,14 @@ async def _get_receipt_for(context: RequestContext, receipt_id: int, db: AsyncSe
     if not can_view_receipt(context, receipt):
         raise HTTPException(status_code=403, detail="You can't view this receipt")
     return receipt
+
+
+def _visible_to(context: RequestContext) -> list:
+    """Conditions limiting receipts to the caller's business and role."""
+    filters = [Receipt.tenant_id == context.tenant_id]
+    if context.role != ROLE_ADMIN:
+        filters.append(Receipt.submitted_by_user_id == context.user_id)
+    return filters
 
 
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".pdf"}
@@ -299,6 +308,39 @@ async def review_receipt(
     response_data = ReceiptResponse.model_validate(receipt).model_dump()
     response_data["original_receipt_id"] = original_receipt_id
     return response_data
+
+
+# /stats and /export must stay above /{receipt_id}.
+@router.get("/stats")
+async def get_receipt_stats(
+    context: RequestContext = Depends(get_current_context),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Dashboard totals over the receipts the caller may see."""
+    return await receipt_stats(db, _visible_to(context), datetime.utcnow().date())
+
+
+@router.get("/export")
+async def export_receipts(
+    status: str | None = None,
+    context: RequestContext = Depends(get_current_context),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Download the receipts the caller may see as CSV."""
+    query = (
+        select(Receipt)
+        .options(selectinload(Receipt.fraud_flags))
+        .where(*_visible_to(context))
+        .order_by(Receipt.created_at.desc())
+    )
+    if status:
+        query = query.where(Receipt.status == status)
+    receipts = list((await db.execute(query)).scalars().all())
+    return Response(
+        content=receipts_to_csv(await present_receipts(receipts, context, db)),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="receipts.csv"'},
+    )
 
 
 @router.get("/{receipt_id}/image-url", response_model=ReceiptImageUrl)
