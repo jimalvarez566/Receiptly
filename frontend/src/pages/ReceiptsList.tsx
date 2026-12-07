@@ -53,6 +53,27 @@ export function ReceiptsList() {
     }
   }, [page, status])
 
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+
+  const exportCsv = async () => {
+    setExporting(true)
+    setExportError(null)
+    try {
+      const url = URL.createObjectURL(await api.exportReceipts(status || undefined))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = status ? `receipts-${status}.csv` : 'receipts.csv'
+      link.click()
+      // Revoking immediately can cancel the download in some browsers.
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Export failed')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const setStatus = (s: string) => {
@@ -72,13 +93,23 @@ export function ReceiptsList() {
           <h1 className="text-base font-semibold text-white">Receipts</h1>
           {!loading && <p className="text-xs text-[#737373] mt-0.5 mono">{total} total</p>}
         </div>
-        <button
-          onClick={() => navigate('/upload')}
-          className="text-xs px-3 py-1.5 rounded border border-[#262626] text-[#e5e5e5] hover:bg-[#1a1a1a] transition-colors"
-        >
-          Upload
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={exportCsv}
+            disabled={exporting}
+            className="text-xs px-3 py-1.5 rounded border border-[#262626] text-[#e5e5e5] hover:bg-[#1a1a1a] transition-colors disabled:opacity-40"
+          >
+            {exporting ? 'Exporting…' : 'Export CSV'}
+          </button>
+          <button
+            onClick={() => navigate('/upload')}
+            className="text-xs px-3 py-1.5 rounded border border-[#262626] text-[#e5e5e5] hover:bg-[#1a1a1a] transition-colors"
+          >
+            Upload
+          </button>
+        </div>
       </div>
+      {exportError && <p className="px-4 md:px-8 py-2 text-xs text-red-400">{exportError}</p>}
 
       {/* Filter bar */}
       <div className="px-8 py-3 border-b border-[#262626] flex gap-1.5">

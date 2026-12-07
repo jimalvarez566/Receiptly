@@ -64,6 +64,14 @@ export interface ReceiptListResponse {
   per_page: number
 }
 
+export interface ReceiptStats {
+  total: number
+  by_status: Record<Receipt['status'], number>
+  by_risk: Record<'low' | 'medium' | 'high', number>
+  weekly: { week_start: string; count: number; amount: number }[]
+  flag_types: Record<'duplicate' | 'policy_violation' | 'anomaly', number>
+}
+
 export interface ReviewResponse extends Receipt {
   original_receipt_id: number | null
 }
@@ -270,6 +278,21 @@ export const api = {
     const params = new URLSearchParams({ page: String(page), per_page: String(pageSize) })
     if (status) params.set('status', status)
     return request(`/api/v1/receipts?${params}`)
+  },
+
+  getReceiptStats: (): Promise<ReceiptStats> => request('/api/v1/receipts/stats'),
+
+  // Fetched rather than linked, because the download needs the auth headers.
+  exportReceipts: async (status?: string): Promise<Blob> => {
+    const query = status ? `?${new URLSearchParams({ status })}` : ''
+    const res = await fetch(`${BASE_URL}/api/v1/receipts/export${query}`, {
+      headers: await authHeaders(),
+    })
+    if (!res.ok) {
+      await handleUnauthorized(res)
+      throw await toApiError(res)
+    }
+    return res.blob()
   },
 
   analyzeReceipt: (id: number): Promise<Receipt> =>
