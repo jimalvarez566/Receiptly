@@ -134,12 +134,12 @@ function TeamForTenant({ tenantId }: { tenantId: number }) {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="px-8 py-5 border-b border-[#262626]">
+      <div className="px-4 md:px-8 py-5 border-b border-[#262626]">
         <h1 className="text-base font-semibold text-white">Team</h1>
         <p className="text-xs text-[#737373] mt-0.5">Invite people to this business with a one-time link.</p>
       </div>
 
-      <div className="px-8 py-4 border-b border-[#262626] flex flex-col gap-3">
+      <div className="px-4 md:px-8 py-4 border-b border-[#262626] flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <label htmlFor="invite-role" className="text-xs text-[#737373]">
             Role
@@ -168,7 +168,7 @@ function TeamForTenant({ tenantId }: { tenantId: number }) {
                 value={link}
                 aria-label="Invite link"
                 onFocus={(e) => e.currentTarget.select()}
-                className="flex-1 rounded border border-[#262626] bg-[#111111] px-2 py-1.5 text-xs text-[#e5e5e5] mono outline-none focus:border-[#404040]"
+                className="flex-1 min-w-0 rounded border border-[#262626] bg-[#111111] px-2 py-1.5 text-xs text-[#e5e5e5] mono outline-none focus:border-[#404040]"
               />
               <button className={btn} onClick={copy}>
                 {copied ? 'Copied' : 'Copy'}
@@ -182,7 +182,7 @@ function TeamForTenant({ tenantId }: { tenantId: number }) {
         )}
       </div>
 
-      {error && <div className="px-8 py-3 text-sm text-red-400">{error}</div>}
+      {error && <div className="px-4 md:px-8 py-3 text-sm text-red-400">{error}</div>}
 
       <div className="flex-1 overflow-auto">
         {loading ? (
@@ -194,17 +194,17 @@ function TeamForTenant({ tenantId }: { tenantId: number }) {
             {invites.map((inv) => {
               const busy = busyId === inv.id
               return (
-                <li key={inv.id} className="px-8 py-3 border-b border-[#1a1a1a] flex items-center gap-4">
+                <li key={inv.id} className="px-4 md:px-8 py-3 border-b border-[#1a1a1a] flex flex-wrap items-center gap-x-4 gap-y-2">
                   <span className="text-sm text-[#e5e5e5] w-20 capitalize">{inv.role}</span>
                   <span className={`text-xs px-2 py-0.5 rounded border ${STATUS_STYLES[inv.status]}`}>
                     {inv.status}
                   </span>
-                  <div className="flex-1 min-w-0 text-xs text-[#737373]">
+                  <div className="flex-1 min-w-40 text-xs text-[#737373]">
                     Created {fmt(inv.created_at)} · Expires {fmt(inv.expires_at)}
                   </div>
                   {inv.status === 'pending' &&
                     (confirmId === inv.id ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs text-[#e5e5e5]">
                           Revoke this invite link? Anyone who hasn't used it yet will no longer be able to.
                         </span>

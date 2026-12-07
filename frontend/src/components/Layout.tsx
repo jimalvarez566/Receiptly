@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { NavLink, Link, Outlet } from 'react-router-dom'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { useAuth } from '@/auth/authContext'
@@ -14,6 +15,8 @@ export function Layout() {
   const { user, signOut } = useAuth()
   const { memberships, activeTenantId, setActiveTenant } = useTenant()
   const { role, isAdmin } = useRole()
+  // Phone-width menu; the sidebar is always shown from `md` up.
+  const [menuOpen, setMenuOpen] = useState(false)
   const navLinks = isAdmin
     ? [
         ...links,
@@ -23,10 +26,29 @@ export function Layout() {
     : links
 
   return (
-    <div className="flex h-screen bg-[#0a0a0a] text-[#e5e5e5]">
+    <div className="flex flex-col md:flex-row h-dvh bg-[#0a0a0a] text-[#e5e5e5]">
+      {/* Top bar (phones) */}
+      <header className="md:hidden shrink-0 flex items-center justify-between px-4 py-2 border-b border-[#262626]">
+        <Link to="/" onClick={() => setMenuOpen(false)}>
+          <img src={logo} alt="Receiptly" className="h-10 w-auto mix-blend-screen" />
+        </Link>
+        <button
+          onClick={() => setMenuOpen((open) => !open)}
+          aria-expanded={menuOpen}
+          className="text-sm px-3 py-2 rounded border border-[#262626]"
+        >
+          {menuOpen ? 'Close' : 'Menu'}
+        </button>
+      </header>
+
       {/* Sidebar */}
-      <aside className="w-52 shrink-0 border-r border-[#262626] flex flex-col">
-        <div className="px-4 py-4 border-b border-[#262626] flex items-center">
+      <aside
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('a')) setMenuOpen(false)
+        }}
+        className={`${menuOpen ? 'flex flex-1 overflow-auto' : 'hidden'} md:flex md:flex-none md:w-52 shrink-0 md:border-r border-[#262626] flex-col`}
+      >
+        <div className="hidden md:flex px-4 py-4 border-b border-[#262626] items-center">
           <NavLink to="/">
             <img src={logo} alt="Receiptly" className="h-20 w-auto mix-blend-screen" />
           </NavLink>
@@ -87,12 +109,12 @@ export function Layout() {
           >
             Sign out
           </button>
-          <p className="text-xs text-[#404040]">CPSC 490 · v1.0</p>
+          <p className="text-xs text-[#404040]">CPSC 491 · v2.0</p>
         </div>
       </aside>
 
       {/* Main */}
-      <main className="flex-1 overflow-auto">
+      <main className={`${menuOpen ? 'hidden md:block' : ''} flex-1 min-h-0 overflow-auto`}>
         <ErrorBoundary>
           <Outlet />
         </ErrorBoundary>

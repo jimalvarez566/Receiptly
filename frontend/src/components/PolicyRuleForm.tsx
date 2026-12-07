@@ -109,7 +109,7 @@ export function PolicyRuleForm({ mode, rule, onSaved, onCancel }: Props) {
   return (
     <form
       onSubmit={submit}
-      className="mx-8 my-4 p-4 rounded border border-[#262626] bg-[#0f0f0f] space-y-3 max-w-xl"
+      className="mx-4 md:mx-8 my-4 p-4 rounded border border-[#262626] bg-[#0f0f0f] space-y-3 max-w-xl"
     >
       <h2 className="text-sm font-semibold text-white">
         {mode === 'create' ? 'Add rule' : 'Edit rule'}
@@ -129,7 +129,7 @@ export function PolicyRuleForm({ mode, rule, onSaved, onCancel }: Props) {
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className={label} htmlFor="rule-type">
             Type
@@ -166,7 +166,7 @@ export function PolicyRuleForm({ mode, rule, onSaved, onCancel }: Props) {
       </div>
 
       {type === 'amount_limit' && (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className={label} htmlFor="f-limit">
               Limit ($)
@@ -235,7 +235,7 @@ export function PolicyRuleForm({ mode, rule, onSaved, onCancel }: Props) {
       )}
 
       {type === 'short_window_duplicate' && (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className={label} htmlFor="f-hours">
               Window (hours)
