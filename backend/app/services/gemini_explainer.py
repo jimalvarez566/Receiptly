@@ -41,7 +41,7 @@ def _build_prompt(receipt, flags) -> str:
 
 
 def call_gemini(receipt, flags) -> str:
-    """Call Gemini 2.5 Flash and return the explanation text.
+    """Call Gemini 3.5 Flash-Lite and return the explanation text.
 
     Raises ValueError if GEMINI_API_KEY is not configured.
     Raises RuntimeError if the Gemini call fails.
@@ -50,7 +50,7 @@ def call_gemini(receipt, flags) -> str:
         raise ValueError("GEMINI_API_KEY is not configured")
 
     genai.configure(api_key=settings.GEMINI_API_KEY)
-    model = genai.GenerativeModel("gemini-2.5-flash")
+    model = genai.GenerativeModel("gemini-3.5-flash-lite")
 
     prompt = _build_prompt(receipt, flags)
     logger.info("Calling Gemini for receipt %d", receipt.id)

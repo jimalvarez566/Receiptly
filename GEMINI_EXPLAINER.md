@@ -8,12 +8,12 @@ for full system context before implementing anything here.
 ## What This Feature Does
 On the Receipt Detail page, a button labeled "Why this score?" appears for any
 receipt that has at least one fraud flag. Clicking it calls the backend which
-sends the receipt's fraud data to Gemini 2.5 Flash and returns a 2-3 sentence
+sends the receipt's fraud data to Gemini 3.5 Flash-Lite and returns a 2-3 sentence
 plain English explanation of why the receipt received that risk score. The result
 is cached so Gemini is only called once per receipt.
 
 ## Model
-Gemini 2.5 Flash — gemini-2.5-flash
+Gemini 3.5 Flash-Lite — gemini-3.5-flash-lite
 
 ## Backend
 

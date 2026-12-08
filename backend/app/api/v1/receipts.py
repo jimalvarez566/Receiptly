@@ -212,7 +212,7 @@ async def explain_receipt(
     context: RequestContext = Depends(get_current_context),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Return a plain-English explanation of the fraud risk score via Gemini 2.5 Flash.
+    """Return a plain-English explanation of the fraud risk score via Gemini 3.5 Flash-Lite.
 
     The result is cached on the receipt record. Subsequent calls return the cached
     value without calling Gemini again. Cleared when the receipt is re-analyzed.

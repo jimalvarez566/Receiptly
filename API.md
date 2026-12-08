@@ -58,7 +58,7 @@ Re-run the fraud detection pipeline on an existing receipt. Clears previous frau
 
 ### `POST /api/v1/receipts/{id}/explain`
 
-Generate a plain-English explanation of the fraud risk score using Gemini 2.5 Flash. Result is cached on the receipt record — subsequent calls return the cached value without calling Gemini again.
+Generate a plain-English explanation of the fraud risk score using Gemini 3.5 Flash-Lite. Result is cached on the receipt record — subsequent calls return the cached value without calling Gemini again.
 
 **Rate limit:** 5 requests per day per IP.
 
