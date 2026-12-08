@@ -18,7 +18,7 @@ Receiptly is decision support, not automation: it surfaces evidence and a risk s
 | File storage | Supabase Storage, private `receipts` bucket keyed by `{tenant_id}/{uuid}.{ext}` |
 | Receipt extraction | PaddleOCR (PP-OCRv6) + geometry-aware field parsing; chosen over Tesseract by the eval harness in `backend/eval/` |
 | Duplicate detection | `imagehash` perceptual hashing (pHash) |
-| AI explanation | Gemini 2.5 Flash |
+| AI explanation | Gemini 3.5 Flash-Lite |
 | Anomaly detection | scikit-learn + historical pattern features (Fall 2026) |
 | Web frontend | React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui, React Router |
 | Mobile | Mobile capture/upload client (Fall 2026) |
@@ -96,7 +96,7 @@ Dark fintech SaaS interface (Stripe/Linear aesthetic). Run locally with `npm run
 | `GET`    | `/health` | Health check |
 | `POST`   | `/api/v1/receipts/upload` | Upload receipt → OCR + pHash (parallel) → fraud pipeline → store |
 | `POST`   | `/api/v1/receipts/{id}/analyze` | Re-run fraud pipeline on existing receipt (clears old flags and cached explanation) |
-| `POST`   | `/api/v1/receipts/{id}/explain` | Generate AI explanation via Gemini 2.5 Flash; cached after first call. See `GEMINI_EXPLAINER.md`. |
+| `POST`   | `/api/v1/receipts/{id}/explain` | Generate AI explanation via Gemini 3.5 Flash-Lite; cached after first call. See `GEMINI_EXPLAINER.md`. |
 | `PATCH`  | `/api/v1/receipts/{id}/review` | Approve or reject a receipt; returns `original_receipt_id` for duplicates |
 | `GET`    | `/api/v1/receipts/{id}` | Fetch receipt with fraud flags and OCR data |
 | `GET`    | `/api/v1/receipts/{id}/image-url` | Returns a short-lived signed link to the receipt's original file (image or PDF). Members: own receipts only |
