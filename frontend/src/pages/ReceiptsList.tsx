@@ -53,6 +53,27 @@ export function ReceiptsList() {
     }
   }, [page, status])
 
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+
+  const exportCsv = async () => {
+    setExporting(true)
+    setExportError(null)
+    try {
+      const url = URL.createObjectURL(await api.exportReceipts(status || undefined))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = status ? `receipts-${status}.csv` : 'receipts.csv'
+      link.click()
+      // Revoking immediately can cancel the download in some browsers.
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Export failed')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const setStatus = (s: string) => {
@@ -67,21 +88,31 @@ export function ReceiptsList() {
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="px-8 py-5 border-b border-[#262626] flex items-center justify-between">
+      <div className="px-4 md:px-8 py-5 border-b border-[#262626] flex items-center justify-between gap-3">
         <div>
           <h1 className="text-base font-semibold text-white">Receipts</h1>
           {!loading && <p className="text-xs text-[#737373] mt-0.5 mono">{total} total</p>}
         </div>
-        <button
-          onClick={() => navigate('/upload')}
-          className="text-xs px-3 py-1.5 rounded border border-[#262626] text-[#e5e5e5] hover:bg-[#1a1a1a] transition-colors"
-        >
-          Upload
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={exportCsv}
+            disabled={exporting}
+            className="text-xs px-3 py-1.5 rounded border border-[#262626] text-[#e5e5e5] hover:bg-[#1a1a1a] transition-colors disabled:opacity-40"
+          >
+            {exporting ? 'Exporting…' : 'Export CSV'}
+          </button>
+          <button
+            onClick={() => navigate('/upload')}
+            className="text-xs px-3 py-1.5 rounded border border-[#262626] text-[#e5e5e5] hover:bg-[#1a1a1a] transition-colors"
+          >
+            Upload
+          </button>
+        </div>
       </div>
+      {exportError && <p className="px-4 md:px-8 py-2 text-xs text-red-400">{exportError}</p>}
 
       {/* Filter bar */}
-      <div className="px-8 py-3 border-b border-[#262626] flex gap-1.5">
+      <div className="px-4 md:px-8 py-3 border-b border-[#262626] flex flex-wrap gap-1.5">
         {STATUSES.map((s) => (
           <button
             key={s || 'all'}
@@ -109,13 +140,13 @@ export function ReceiptsList() {
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="border-b border-[#262626] text-[#737373] text-xs">
-                <th className="text-left px-8 py-2 font-normal">ID</th>
-                <th className="text-left px-4 py-2 font-normal">Merchant</th>
-                <th className="text-right px-4 py-2 font-normal">Amount</th>
-                <th className="text-left px-4 py-2 font-normal">Date</th>
-                <th className="text-left px-4 py-2 font-normal">Risk</th>
-                <th className="text-left px-4 py-2 font-normal">Status</th>
-                <th className="px-6 py-2" />
+                <th className="hidden sm:table-cell text-left px-8 py-2 font-normal">ID</th>
+                <th className="text-left px-2 sm:px-4 py-2 font-normal">Merchant</th>
+                <th className="text-right px-2 sm:px-4 py-2 font-normal">Amount</th>
+                <th className="hidden sm:table-cell text-left px-4 py-2 font-normal">Date</th>
+                <th className="text-left px-2 sm:px-4 py-2 font-normal">Risk</th>
+                <th className="text-left px-2 sm:px-4 py-2 font-normal">Status</th>
+                <th className="hidden sm:table-cell px-6 py-2" />
               </tr>
             </thead>
             <tbody>
@@ -125,19 +156,19 @@ export function ReceiptsList() {
                   className="border-b border-[#1a1a1a] hover:bg-[#111111] cursor-pointer transition-colors"
                   onClick={() => navigate(`/receipts/${r.id}`)}
                 >
-                  <td className="px-8 py-3 mono text-[#737373] text-xs">{r.id}</td>
-                  <td className="px-4 py-3 text-[#e5e5e5] max-w-48 truncate">
+                  <td className="hidden sm:table-cell px-8 py-3 mono text-[#737373] text-xs">{r.id}</td>
+                  <td className="px-2 sm:px-4 py-3 text-[#e5e5e5] max-w-24 sm:max-w-48 truncate">
                     {r.merchant ?? <span className="text-[#404040]">Unknown</span>}
                   </td>
-                  <td className="px-4 py-3 mono text-right text-[#e5e5e5]">{fmt(r.amount)}</td>
-                  <td className="px-4 py-3 mono text-xs text-[#737373]">{fmtDate(r.transaction_date)}</td>
-                  <td className="px-4 py-3">
+                  <td className="px-2 sm:px-4 py-3 mono text-right text-[#e5e5e5]">{fmt(r.amount)}</td>
+                  <td className="hidden sm:table-cell px-4 py-3 mono text-xs text-[#737373]">{fmtDate(r.transaction_date)}</td>
+                  <td className="px-2 sm:px-4 py-3">
                     <RiskBadge level={r.risk_level} score={r.fraud_score} />
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-2 sm:px-4 py-3">
                     <StatusBadge status={r.status} />
                   </td>
-                  <td className="px-6 py-3 text-right">
+                  <td className="hidden sm:table-cell px-6 py-3 text-right">
                     <span className="text-xs text-[#404040] hover:text-[#737373]">View →</span>
                   </td>
                 </tr>
@@ -149,7 +180,7 @@ export function ReceiptsList() {
 
       {/* Pagination */}
       {!loading && !error && totalPages > 1 && (
-        <div className="px-8 py-3 border-t border-[#262626] flex items-center gap-3">
+        <div className="px-4 md:px-8 py-3 border-t border-[#262626] flex items-center gap-3">
           <button
             disabled={page <= 1}
             onClick={() => setPage(page - 1)}

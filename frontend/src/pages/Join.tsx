@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useAuth } from '@/auth/authContext'
-import { useTenant } from '@/auth/tenantContext'
+import { useOptionalTenant } from '@/auth/tenantContext'
 import { api, ApiError } from '@/lib/api'
 import type { InvitationAccepted, InvitationPreview } from '@/lib/api'
 import { parseUtc } from '@/lib/dates'
@@ -18,7 +18,7 @@ function readFragmentToken(): string | null {
 function Panel({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#0a0a0a] p-8 text-[#e5e5e5]">
-      <div className="flex w-96 flex-col gap-4 rounded-lg border border-[#262626] bg-[#0f0f0f] p-6">
+      <div className="flex w-full max-w-96 flex-col gap-4 rounded-lg border border-[#262626] bg-[#0f0f0f] p-6">
         {children}
       </div>
     </div>
@@ -27,7 +27,7 @@ function Panel({ children }: { children: ReactNode }) {
 
 export function Join() {
   const { session } = useAuth()
-  const { setActiveTenant, refreshMemberships } = useTenant()
+  const tenant = useOptionalTenant() // null when signed out
   const navigate = useNavigate()
   const [fragmentToken] = useState(readFragmentToken)
   const [token] = useState(() => fragmentToken ?? getPendingInvite())
@@ -113,7 +113,7 @@ export function Join() {
     }
     clearPendingInvite()
     try {
-      await refreshMemberships()
+      await tenant?.refreshMemberships()
     } catch {
       setJoinedNoRefresh(result.tenant_name)
       setBusy(false)
@@ -124,13 +124,13 @@ export function Join() {
       setBusy(false)
       return
     }
-    setActiveTenant(result.tenant_id)
+    tenant?.setActiveTenant(result.tenant_id)
     navigate('/', { replace: true })
   }
 
   const onContinueMember = () => {
     if (!accepted) return
-    setActiveTenant(accepted.tenant_id)
+    tenant?.setActiveTenant(accepted.tenant_id)
     navigate('/', { replace: true })
   }
 

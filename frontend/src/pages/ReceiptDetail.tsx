@@ -164,7 +164,7 @@ export function ReceiptDetail() {
   const canReview = receipt.status !== 'approved' && receipt.status !== 'rejected'
 
   return (
-    <div className="max-w-2xl p-8">
+    <div className="max-w-2xl p-4 md:p-8 break-words">
       {/* Back */}
       <button
         onClick={() => navigate('/receipts')}
@@ -245,7 +245,7 @@ export function ReceiptDetail() {
           <div className="divide-y divide-[#1a1a1a]">
             {receipt.fraud_flags.map((flag) => (
               <div key={flag.id} className={`px-4 py-3 ${isShadow(flag) ? 'opacity-60' : ''}`}>
-                <div className="flex items-center gap-2 mb-1">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
                   <span className="mono text-xs text-[#e5e5e5]">
                     {flag.flag_type}
                     {typeof flag.details?.signal === 'string' &&
@@ -324,7 +324,7 @@ export function ReceiptDetail() {
       )}
 
       {/* Actions */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {isAdmin && canReview && (
           <>
             <ActionButton onClick={approve} disabled={isBusy} variant="approve">

@@ -17,6 +17,11 @@ export function useTenant(): TenantContextValue {
   return ctx
 }
 
+// For pages that also render signed out, where there is no TenantProvider.
+export function useOptionalTenant(): TenantContextValue | null {
+  return useContext(TenantContext)
+}
+
 export function useRole(): { role: 'admin' | 'member' | null; isAdmin: boolean } {
   const { memberships, activeTenantId } = useTenant()
   const role = memberships.find((m) => m.tenant_id === activeTenantId)?.role ?? null

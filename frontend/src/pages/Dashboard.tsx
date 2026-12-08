@@ -1,51 +1,24 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/lib/api'
-import type { Receipt } from '@/lib/api'
-
-interface Stats {
-  total: number
-  high: number
-  medium: number
-  low: number
-  pending: number
-  flagged: number
-  approved: number
-  rejected: number
-}
-
-function computeStats(receipts: Receipt[]): Stats {
-  const stats: Stats = { total: 0, high: 0, medium: 0, low: 0, pending: 0, flagged: 0, approved: 0, rejected: 0 }
-  stats.total = receipts.length
-  for (const r of receipts) {
-    if (r.risk_level === 'high') stats.high++
-    else if (r.risk_level === 'medium') stats.medium++
-    else if (r.risk_level === 'low') stats.low++
-    if (r.status === 'pending') stats.pending++
-    else if (r.status === 'flagged') stats.flagged++
-    else if (r.status === 'approved') stats.approved++
-    else if (r.status === 'rejected') stats.rejected++
-  }
-  return stats
-}
+import type { ReceiptStats } from '@/lib/api'
 
 export function Dashboard() {
   const navigate = useNavigate()
-  const [stats, setStats] = useState<Stats | null>(null)
+  const [stats, setStats] = useState<ReceiptStats | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    // Fetch up to 100 receipts for aggregation — sufficient for the prototype
     api
-      .listReceipts(1, 100)
-      .then((data) => setStats(computeStats(data.receipts)))
+      .getReceiptStats()
+      .then(setStats)
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load'))
       .finally(() => setLoading(false))
   }, [])
 
   return (
-    <div className="p-8">
+    <div className="p-4 md:p-8 max-w-4xl">
       <div className="mb-6">
         <h1 className="text-base font-semibold text-white">Dashboard</h1>
         <p className="text-xs text-[#737373] mt-0.5">Overview of submitted receipts</p>
@@ -68,11 +41,11 @@ export function Dashboard() {
               />
               <Card
                 label="Pending review"
-                value={stats.pending + stats.flagged}
+                value={stats.by_status.pending + stats.by_status.flagged}
                 onClick={() => navigate('/receipts?status=flagged')}
               />
-              <Card label="Approved" value={stats.approved} onClick={() => navigate('/receipts?status=approved')} />
-              <Card label="Rejected" value={stats.rejected} onClick={() => navigate('/receipts?status=rejected')} />
+              <Card label="Approved" value={stats.by_status.approved} onClick={() => navigate('/receipts?status=approved')} />
+              <Card label="Rejected" value={stats.by_status.rejected} onClick={() => navigate('/receipts?status=rejected')} />
             </div>
           </div>
 
@@ -82,27 +55,96 @@ export function Dashboard() {
             <div className="grid grid-cols-3 gap-3">
               <Card
                 label="High risk"
-                value={stats.high}
+                value={stats.by_risk.high}
                 accent="red"
                 onClick={() => navigate('/receipts')}
               />
               <Card
                 label="Medium risk"
-                value={stats.medium}
+                value={stats.by_risk.medium}
                 accent="yellow"
                 onClick={() => navigate('/receipts')}
               />
               <Card
                 label="Low risk"
-                value={stats.low}
+                value={stats.by_risk.low}
                 accent="green"
                 onClick={() => navigate('/receipts')}
               />
             </div>
           </div>
+
+          <div className="grid gap-3 lg:grid-cols-2">
+            <WeeklyChart weekly={stats.weekly} />
+            <FlagChart counts={stats.flag_types} />
+          </div>
         </div>
       ) : null}
     </div>
+  )
+}
+
+const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+
+// '2026-12-07' -> '12/7', without time-zone conversion.
+const shortDate = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
+
+function WeeklyChart({ weekly }: { weekly: ReceiptStats['weekly'] }) {
+  const max = Math.max(1, ...weekly.map((w) => w.count))
+  const count = weekly.reduce((sum, w) => sum + w.count, 0)
+  const amount = weekly.reduce((sum, w) => sum + w.amount, 0)
+  return (
+    <section className="border border-[#262626] rounded p-4 bg-[#111111]">
+      <h2 className="text-sm text-[#e5e5e5]">Receipts uploaded per week</h2>
+      <p className="text-xs text-[#737373] mt-0.5 mb-4">
+        Last 12 weeks: {count} receipts, {money.format(amount)}
+      </p>
+      <ul className="flex items-end gap-1 h-36">
+        {weekly.map((w) => {
+          const label = `Week of ${shortDate(w.week_start)}: ${w.count} receipts, ${money.format(w.amount)}`
+          return (
+            <li key={w.week_start} title={label} aria-label={label} className="flex-1 h-full flex flex-col justify-end items-center">
+              {w.count > 0 && <span className="mono text-[10px] text-[#737373]">{w.count}</span>}
+              <div className="w-full rounded-t bg-[#e5e5e5]" style={{ height: `${(w.count / max) * 85}%` }} />
+            </li>
+          )
+        })}
+      </ul>
+      <div className="flex justify-between mt-1 mono text-[10px] text-[#737373] border-t border-[#262626] pt-1">
+        <span>{shortDate(weekly[0].week_start)}</span>
+        <span>{shortDate(weekly[weekly.length - 1].week_start)}</span>
+      </div>
+    </section>
+  )
+}
+
+const FLAG_LABELS = {
+  duplicate: 'Duplicate image',
+  policy_violation: 'Policy violation',
+  anomaly: 'Unusual pattern',
+} as const
+
+function FlagChart({ counts }: { counts: ReceiptStats['flag_types'] }) {
+  const keys = Object.keys(FLAG_LABELS) as (keyof typeof FLAG_LABELS)[]
+  const max = Math.max(1, ...keys.map((k) => counts[k]))
+  return (
+    <section className="border border-[#262626] rounded p-4 bg-[#111111]">
+      <h2 className="text-sm text-[#e5e5e5]">Flags by type</h2>
+      <p className="text-xs text-[#737373] mt-0.5 mb-4">All receipts, excluding shadow flags</p>
+      <ul className="space-y-3">
+        {keys.map((k) => (
+          <li key={k}>
+            <div className="flex justify-between text-xs mb-1">
+              <span className="text-[#e5e5e5]">{FLAG_LABELS[k]}</span>
+              <span className="mono text-[#737373]">{counts[k]}</span>
+            </div>
+            <div className="h-2 rounded bg-[#1a1a1a]">
+              <div className="h-2 rounded bg-yellow-400" style={{ width: `${(counts[k] / max) * 100}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

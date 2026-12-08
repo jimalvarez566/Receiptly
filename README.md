@@ -82,10 +82,10 @@ Dark fintech SaaS interface (Stripe/Linear aesthetic). Run locally with `npm run
 
 | Page | Route | Description |
 |---|---|---|
-| Dashboard | `/` | Summary cards — total, pending, approved, rejected, risk breakdown |
-| Receipts List | `/receipts` | Paginated table with status filter; click any row to open detail |
+| Dashboard | `/` | Summary cards, weekly upload chart and flag-type chart |
+| Receipts List | `/receipts` | Paginated table with status filter and CSV export; click any row to open detail |
 | Receipt Detail | `/receipts/:id` | Original receipt image or PDF, fraud score, OCR fields, line items, fraud flags, approve/reject/re-analyze, "Why this score?" AI explanation |
-| Upload | `/upload` | Drag-and-drop zone; redirects to detail page on success |
+| Upload | `/upload` | Drag-and-drop zone, plus **Take photo** on phones; redirects to detail page on success |
 | Team | `/team` | Admin only. Invitation links (create, copy, revoke) |
 | Join | `/join#token=...` | Opens an invitation link: sign up or log in, then join the business |
 
@@ -101,6 +101,8 @@ Dark fintech SaaS interface (Stripe/Linear aesthetic). Run locally with `npm run
 | `GET`    | `/api/v1/receipts/{id}` | Fetch receipt with fraud flags and OCR data |
 | `GET`    | `/api/v1/receipts/{id}/image-url` | Returns a short-lived signed link to the receipt's original file (image or PDF). Members: own receipts only |
 | `GET`    | `/api/v1/receipts` | List receipts (paginated, filterable by status) |
+| `GET`    | `/api/v1/receipts/stats` | Dashboard totals. Members: own receipts only |
+| `GET`    | `/api/v1/receipts/export` | CSV download (optional `status`). Members: own receipts only |
 | `GET`    | `/api/v1/auth/me` | Current user + business memberships |
 | `POST`   | `/api/v1/tenants` | Create a business |
 | `GET`    | `/api/v1/tenants` | List your businesses |
@@ -280,11 +282,12 @@ Full detail in [`CPSC_491_Project_Proposal - Evan Miller, Syon Chau, Jim Alvarez
 - [x] Business-level data separation — every receipt query is tenant-scoped, and each new business is seeded with default policies *(landed early, September)*
 - [ ] Company-specific customization of policies, limits, categories, and reviewer settings (per-business rules exist, but there's no API or UI to edit them yet)
 - [x] Historical pattern/anomaly detection wired into the fraud-scoring pipeline *(in shadow mode pending Week 8 tuning)*
-- [ ] Threshold tuning; dashboard statistics, risk summaries, trends, and graphs
+- [x] Dashboard statistics, risk summaries, trends, and graphs
+- [ ] Anomaly threshold tuning
 
 ### November — Additions and Development
-- [ ] Mobile receipt capture/upload client connected to the existing backend endpoints
-- [ ] CSV and/or PDF export for review reports
+- [x] Mobile receipt capture/upload (phone-friendly web app)
+- [x] CSV export for review reports
 - [ ] Additional model training/tuning and evaluation on diverse receipt samples
 - [ ] Production configuration, services, migrations, and release checklist
 

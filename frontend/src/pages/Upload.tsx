@@ -41,17 +41,34 @@ export function Upload() {
 
   const onChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    // Cleared so choosing or retaking the same file fires another change.
+    e.target.value = ''
     if (file) submit(file)
   }
 
   const isLoading = state === 'loading'
 
   return (
-    <div className="p-8 max-w-xl">
+    <div className="p-4 md:p-8 max-w-xl">
       <h1 className="text-base font-semibold text-white mb-1">Upload Receipt</h1>
       <p className="text-sm text-[#737373] mb-6">
         PNG, JPG, or PDF. OCR and fraud analysis run automatically.
       </p>
+
+      {/* Touch devices only: opens the camera directly. */}
+      <label
+        className={`hidden pointer-coarse:block mb-3 rounded bg-[#e5e5e5] py-3 text-center text-sm font-medium text-[#0a0a0a] ${isLoading ? 'opacity-40' : ''}`}
+      >
+        Take photo
+        <input
+          type="file"
+          accept="image/jpeg,image/png"
+          capture="environment"
+          className="sr-only"
+          onChange={onChange}
+          disabled={isLoading}
+        />
+      </label>
 
       <div
         onClick={() => !isLoading && inputRef.current?.click()}

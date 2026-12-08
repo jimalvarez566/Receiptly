@@ -157,7 +157,7 @@ def _parse_total(text: str) -> Decimal | None:
     """Find the grand total amount on the receipt."""
     # Prefer an explicit total keyword
     total_match = re.search(
-        r"(?:total|amount\s*due|grand\s*total|balance\s*due|total\s*due)"
+        r"(?<!sub[\s\-])\b(?:total|amount\s*due|grand\s*total|balance\s*due|total\s*due)"
         r"\s*[:\-]?\s*\$?\s*(\d[\d,]*\.\d{2})",
         text,
         re.IGNORECASE,

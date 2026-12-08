@@ -33,7 +33,7 @@ export function SelectBusiness() {
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-[#0a0a0a] p-8 text-[#e5e5e5]">
-      <div className="w-96">
+      <div className="w-full max-w-96">
         {hasBusinesses && (
           <>
             <h1 className="mb-3 text-sm text-[#737373]">Select a business</h1>

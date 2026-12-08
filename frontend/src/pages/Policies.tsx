@@ -58,7 +58,7 @@ export function Policies() {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="px-8 py-5 border-b border-[#262626] flex items-center justify-between">
+      <div className="px-4 md:px-8 py-5 border-b border-[#262626] flex items-center justify-between">
         <div>
           <h1 className="text-base font-semibold text-white">Policies</h1>
           <p className="text-xs text-[#737373] mt-0.5">
@@ -76,7 +76,7 @@ export function Policies() {
         </button>
       </div>
 
-      {error && <div className="px-8 py-3 text-sm text-red-400">{error}</div>}
+      {error && <div className="px-4 md:px-8 py-3 text-sm text-red-400">{error}</div>}
 
       <div className="flex-1 overflow-auto">
         {form && (
@@ -108,7 +108,7 @@ export function Policies() {
               return (
                 <li
                   key={rule.id}
-                  className="px-8 py-3 border-b border-[#1a1a1a] flex items-center gap-4"
+                  className="px-4 md:px-8 py-3 border-b border-[#1a1a1a] flex flex-wrap items-center gap-x-4 gap-y-2"
                 >
                   <button
                     role="switch"
@@ -127,7 +127,7 @@ export function Policies() {
                     />
                   </button>
 
-                  <div className={`flex-1 min-w-0 ${rule.is_active ? '' : 'opacity-50'}`}>
+                  <div className={`flex-1 min-w-40 ${rule.is_active ? '' : 'opacity-50'}`}>
                     <p className="text-sm text-[#e5e5e5] truncate">{rule.rule_name}</p>
                     <p className="text-xs text-[#737373] mt-0.5">
                       {label}
@@ -142,7 +142,7 @@ export function Policies() {
                   </span>
 
                   {confirmId === rule.id ? (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs text-[#e5e5e5]">
                         Delete '{rule.rule_name}'? This can't be undone.
                       </span>
