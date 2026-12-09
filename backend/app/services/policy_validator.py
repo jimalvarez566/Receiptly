@@ -254,7 +254,9 @@ async def _check_short_window_duplicate(
     - Same submitter (every employee submits their own receipts)
     - Merchant name overlap (one contains the other, ignoring case and accents)
     - Amount within tolerance percentage
-    - Submitted (created_at) within the configured window
+    - Submitted (created_at) in the window before this receipt was. The
+      window is measured from this receipt's submission, not from now, so
+      re-analyzing an old receipt gives the same answer.
     """
     if receipt.merchant is None or receipt.amount is None:
         return None
@@ -262,9 +264,11 @@ async def _check_short_window_duplicate(
     window_hours: int = int(rule.parameters.get("window_hours", 48))
     tolerance_pct: float = float(rule.parameters.get("amount_tolerance_pct", 10))
 
-    # Receipt.created_at is stored as a naive UTC timestamp; keep the cutoff
-    # naive so the comparison is valid for the (TIMESTAMP WITHOUT TIME ZONE) column.
-    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=window_hours)
+    # Receipt.created_at is stored as a naive UTC timestamp; keep the bounds
+    # naive so the comparison is valid for the (TIMESTAMP WITHOUT TIME ZONE)
+    # column. An unsaved receipt counts as submitted now.
+    submitted = receipt.created_at or datetime.now(timezone.utc).replace(tzinfo=None)
+    cutoff = submitted - timedelta(hours=window_hours)
 
     result = await db.execute(
         select(Receipt.id, Receipt.merchant, Receipt.amount, Receipt.created_at)
@@ -274,6 +278,7 @@ async def _check_short_window_duplicate(
         .where(Receipt.amount.is_not(None))
         .where(Receipt.id != receipt.id)
         .where(Receipt.created_at >= cutoff)
+        .where(Receipt.created_at <= submitted)
     )
     candidates = result.all()
 

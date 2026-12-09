@@ -180,7 +180,13 @@ async def detect_duplicates(
 
 async def _image_matches(receipt: Receipt, db: AsyncSession) -> dict[int, int]:
     """{receipt id: Hamming distance} for the business's receipts whose image
-    hash (of the same kind) is within the threshold."""
+    hash (of the same kind) is within the threshold, unless what the two
+    receipts print rules it out (see ``_contradicts``).
+
+    At hash resolution a receipt is lines of text of roughly these lengths,
+    so two receipts from one store's template (the same coffee order on two
+    days) can hash alike. The printed details tell them apart.
+    """
     if receipt.image_hash is None:
         return {}
     try:
@@ -191,25 +197,43 @@ async def _image_matches(receipt: Receipt, db: AsyncSession) -> dict[int, int]:
 
     same_kind = Receipt.image_hash.startswith(HASH_PREFIX, autoescape=True)
     result = await db.execute(
-        select(Receipt.id, Receipt.image_hash)
+        select(Receipt.id, Receipt.image_hash, Receipt.amount, Receipt.transaction_date, Receipt.items)
         .where(Receipt.tenant_id == receipt.tenant_id)
         .where(Receipt.image_hash.is_not(None))
         .where(same_kind if is_region_hash else ~same_kind)
         .where(Receipt.id != receipt.id)
     )
 
+    mine = (receipt.amount, receipt.transaction_date, printed_times(_raw_text(receipt.items)))
     matches: dict[int, int] = {}
-    for existing_id, stored_hash_str in result.all():
+    for existing_id, stored_hash_str, amount, transaction_date, items in result.all():
         try:
             _, stored = _parse(stored_hash_str)
             distance = current - stored
         except Exception:
             logger.warning("Could not compare hash for receipt %d", existing_id)
             continue
-        if distance <= _DUPLICATE_THRESHOLD:
-            # Native ints: NumPy scalars from imagehash aren't JSON-serializable
-            matches[int(existing_id)] = int(distance)
+        if distance > _DUPLICATE_THRESHOLD:
+            continue
+        if _contradicts(mine, (amount, transaction_date, printed_times(_raw_text(items)))):
+            continue
+        # Native ints: NumPy scalars from imagehash aren't JSON-serializable
+        matches[int(existing_id)] = int(distance)
     return matches
+
+
+def _contradicts(a: tuple, b: tuple) -> bool:
+    """Whether two receipts' (total, date, printed times) show they're different.
+
+    Only details read on both count: an image match between receipts whose
+    text couldn't be read still stands.
+    """
+    (amount_a, date_a, times_a), (amount_b, date_b, times_b) = a, b
+    return (
+        (amount_a is not None and amount_b is not None and amount_a != amount_b)
+        or (date_a is not None and date_b is not None and date_a != date_b)
+        or bool(times_a and times_b and not times_a & times_b)
+    )
 
 
 async def _content_matches(receipt: Receipt, db: AsyncSession) -> set[int]:

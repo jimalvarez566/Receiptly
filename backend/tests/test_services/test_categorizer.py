@@ -45,6 +45,15 @@ def test_restaurant_names(merchant):
     assert _category(merchant) == "meals"
 
 
+@pytest.mark.parametrize("text", [
+    "PANERA BREAD\nOrder #732\nDINE IN\n1 Turkey Sandwich $11.29\n1 Iced Coffee $3.29",
+    "SHAKE SHACK\nOrder #353\nTO GO\n1 Shake $6.29\n1 ShackBurger $8.89",
+])
+def test_counter_service_order_is_a_meal(text):
+    """'Dine in' or 'To go' is enough on its own: little else on these marks food."""
+    assert _category(text.split("\n")[0], text) == "meals"
+
+
 def test_fast_food_order_signs():
     text = "ORDER 41\nDINE IN\n1 Burrito Bowl 11.45\n1 Chips 2.25\nTOTAL 14.37"
     assert _category("CHIPOTLE", text) == "meals"

@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -426,3 +426,75 @@ async def test_short_window_duplicate_ignores_accents(db_session):
     second = await _receipt(db_session, t.id, submitted_by_user_id=user, merchant="CAFÉ",
                             amount=Decimal("3.60"), created_at=now)
     assert len(await validate_receipt(second, db_session)) == 1
+
+
+async def _swd_business(db_session):
+    t = await _tenant(db_session, "A")
+    db_session.add(PolicyRule(
+        tenant_id=t.id, rule_name="swd", rule_type="short_window_duplicate",
+        severity="high", parameters={"window_hours": 48, "amount_tolerance_pct": 10},
+        is_active=True,
+    ))
+    await db_session.flush()
+    return t
+
+
+async def test_short_window_is_measured_from_the_receipts_submission(db_session):
+    """Two months ago, submitted three hours apart: re-analysis still finds the pair."""
+    t = await _swd_business(db_session)
+    user = uuid.uuid4()
+    then = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=60)
+    first = await _receipt(db_session, t.id, submitted_by_user_id=user, merchant="Olive Garden",
+                           amount=Decimal("71.20"), created_at=then)
+    second = await _receipt(db_session, t.id, submitted_by_user_id=user, merchant="Olive Garden",
+                            amount=Decimal("68.90"), created_at=then + timedelta(hours=3))
+
+    [flag] = await validate_receipt(second, db_session)
+    assert flag.details["matching_receipt_id"] == first.id
+    # The earlier receipt isn't flagged for one submitted after it
+    assert await validate_receipt(first, db_session) == []
+
+
+async def test_short_window_ignores_receipts_outside_the_window(db_session):
+    t = await _swd_business(db_session)
+    user = uuid.uuid4()
+    then = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=60)
+    await _receipt(db_session, t.id, submitted_by_user_id=user, merchant="Olive Garden",
+                   amount=Decimal("71.20"), created_at=then)
+    later = await _receipt(db_session, t.id, submitted_by_user_id=user, merchant="Olive Garden",
+                           amount=Decimal("71.20"), created_at=then + timedelta(hours=49))
+    assert await validate_receipt(later, db_session) == []
+
+
+# ---------------------------------------------------------------------------
+# Image matches the printed details rule out
+# ---------------------------------------------------------------------------
+
+_SAME_PICTURE = HASH_PREFIX + "c" * 16
+
+
+@pytest.mark.parametrize("change", [
+    {"amount": Decimal("4.10")},                                  # another total
+    {"transaction_date": date(2026, 12, 9)},                      # another day
+    {"text": _FLAT.replace("10:36:37A", "2:15:09P")},             # another time
+])
+async def test_image_match_ruled_out_by_printed_details(db_session, change):
+    """Same store, same layout: the same coffee order on another day hashes alike."""
+    t = await _tenant(db_session, "A")
+    await _printed(db_session, t.id, _FLAT, image_hash=_SAME_PICTURE)
+    other = await _printed(
+        db_session, t.id, change.get("text", _FLAT),
+        transaction_date=change.get("transaction_date", _DEC_8),
+        amount=str(change.get("amount", "3.60")), image_hash=_SAME_PICTURE,
+    )
+    assert await detect_duplicates(other, db_session) == []
+
+
+async def test_image_match_stands_when_details_were_not_read(db_session):
+    """OCR read nothing on the re-upload: the picture is the only evidence."""
+    t = await _tenant(db_session, "A")
+    first = await _printed(db_session, t.id, _FLAT, image_hash=_SAME_PICTURE)
+    unread = await _receipt(db_session, t.id, image_hash=_SAME_PICTURE)
+    flags = await detect_duplicates(unread, db_session)
+    assert [f.details["duplicate_receipt_id"] for f in flags] == [first.id]
+    assert flags[0].details["matched_on"] == ["image"]

@@ -64,12 +64,40 @@ export interface ReceiptListResponse {
   per_page: number
 }
 
+export type StatsRange = '30d' | '90d' | '12m' | 'all'
+
+export interface SpendPoint {
+  start: string // first day of the bucket, YYYY-MM-DD
+  total: number
+  flagged: number // spend on receipts with at least one scored flag
+  count: number
+}
+
+export interface EmployeeSpend {
+  user_id: string
+  name: string | null // roster name or account email; null when unknown
+  department: string | null
+  receipts: number
+  total: number
+  flagged: number // receipts with a scored flag
+  rejected: number
+  last_date: string | null
+}
+
 export interface ReceiptStats {
+  // As things stand now, whatever the range
   total: number
   by_status: Record<Receipt['status'], number>
   by_risk: Record<'low' | 'medium' | 'high', number>
-  weekly: { week_start: string; count: number; amount: number }[]
+  // Receipts whose spend date falls in the range
+  range: StatsRange
+  start: string
+  end: string
+  summary: { total: number; flagged: number; count: number; flagged_count: number }
+  spend: { bucket: 'day' | 'week' | 'month'; points: SpendPoint[] }
+  by_category: { category: string | null; total: number; count: number }[]
   flag_types: Record<'duplicate' | 'policy_violation' | 'anomaly', number>
+  employees: EmployeeSpend[] | null // admins only
 }
 
 export interface ReviewResponse extends Receipt {
@@ -280,7 +308,8 @@ export const api = {
     return request(`/api/v1/receipts?${params}`)
   },
 
-  getReceiptStats: (): Promise<ReceiptStats> => request('/api/v1/receipts/stats'),
+  getReceiptStats: (range: StatsRange = 'all'): Promise<ReceiptStats> =>
+    request(`/api/v1/receipts/stats?range=${range}`),
 
   // Fetched rather than linked, because the download needs the auth headers.
   exportReceipts: async (status?: string): Promise<Blob> => {

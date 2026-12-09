@@ -2,10 +2,11 @@ import asyncio
 import logging
 import os
 import tempfile
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path as PathParam, Query, Request, Response, UploadFile
 from slowapi import Limiter
@@ -328,11 +329,54 @@ async def review_receipt(
 # /stats and /export must stay above /{receipt_id}.
 @router.get("/stats")
 async def get_receipt_stats(
+    range_key: Literal["30d", "90d", "12m", "all"] = Query("all", alias="range"),
     context: RequestContext = Depends(get_current_context),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Dashboard totals over the receipts the caller may see."""
-    return await receipt_stats(db, _visible_to(context), datetime.utcnow().date())
+    """Dashboard numbers over the receipts the caller may see.
+
+    ``range`` scopes spend over time, spend by category, flags by type and
+    (admins only) the per-employee table; see ``receipt_stats``.
+    """
+    is_admin = context.role == ROLE_ADMIN
+    stats = await receipt_stats(
+        db, _visible_to(context), datetime.utcnow().date(), range_key, include_employees=is_admin
+    )
+    if is_admin:
+        await _name_employees(stats["employees"], context)
+    return stats
+
+
+# Member emails looked up from Supabase Auth: user id -> (email or None, expiry)
+_EMAIL_CACHE: dict[str, tuple[str | None, float]] = {}
+_EMAIL_TTL_SECONDS = 600
+
+
+async def _name_employees(employees: list[dict], context: RequestContext) -> None:
+    """Fill in names the roster didn't give: the caller's own email, or the
+    member's account email. A lookup that fails leaves the name empty."""
+    now = time.monotonic()
+    missing = []
+    for row in employees:
+        if row["name"]:
+            continue
+        if row["user_id"] == str(context.user_id):
+            row["name"] = context.email or "You"
+        elif (hit := _EMAIL_CACHE.get(row["user_id"])) and hit[1] > now:
+            row["name"] = hit[0]
+        else:
+            missing.append(row)
+
+    async def _lookup(row: dict) -> None:
+        try:
+            email = await asyncio.wait_for(supabase_client.get_user_email(row["user_id"]), 3)
+        except Exception as exc:  # noqa: BLE001 — a name is nice to have
+            logger.warning("Couldn't look up member %s: %s", row["user_id"], type(exc).__name__)
+            return
+        _EMAIL_CACHE[row["user_id"]] = (email, now + _EMAIL_TTL_SECONDS)
+        row["name"] = email
+
+    await asyncio.gather(*(_lookup(row) for row in missing[:50]))
 
 
 @router.get("/export")

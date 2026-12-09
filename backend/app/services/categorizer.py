@@ -13,7 +13,8 @@ the most evidence:
   lines also hold the address ("Delta Ave");
 * a word printed anywhere on the receipt that marks that kind of purchase
   ("Server", "Table", "Gratuity" on a restaurant bill; "Folio", "Check out",
-  "Nights" on a hotel bill) — 1 point each.
+  "Nights" on a hotel bill) — 1 point each, or 2 for the few only that kind
+  of receipt prints ("Dine in", "To go" on a counter-service order).
 
 The printed words are what recognize most restaurants, since few are named
 "... Restaurant". A category needs 2 points, so one stray word isn't enough;
@@ -42,6 +43,7 @@ logger = logging.getLogger(__name__)
 
 _NAME_POINTS = 3
 _HEADER_POINTS = 2
+_STRONG_SIGN_POINTS = 2
 _SIGN_POINTS = 1
 _MIN_POINTS = 2
 
@@ -57,6 +59,9 @@ _PREFIX_MIN_LEN = 5
 #   names: words in a merchant's name that say what kind of business it is
 #   signs: words printed on that kind of receipt, chosen to be rare on others
 #          (no grocery items, which a supermarket receipt would also have)
+#   strong_signs: signs only that kind of receipt prints, worth a category on
+#          their own: a counter-service order says "DINE IN" or "TO GO" and
+#          little else that marks it as food
 _BUILTIN: dict[str, dict[str, tuple[str, ...]]] = {
     "meals": {
         "names": (
@@ -71,11 +76,14 @@ _BUILTIN: dict[str, dict[str, tuple[str, ...]]] = {
         ),
         "signs": (
             "server", "waiter", "waitress", "table", "tbl", "guest", "covers",
-            "gratuity", "tip", "dine in", "eat in", "take out", "takeout",
-            "to go", "carry out", "carryout", "drive thru", "appetizer",
+            "gratuity", "tip", "appetizer",
             "entree", "dessert", "beverage", "burger", "fries", "burrito",
             "nuggets", "sashimi", "sushi", "ramen", "latte", "espresso",
             "cappuccino", "americano", "macchiato", "frappuccino",
+        ),
+        "strong_signs": (
+            "dine in", "eat in", "take out", "takeout", "to go", "carry out",
+            "carryout", "drive thru",
         ),
     },
     "travel": {
@@ -185,11 +193,13 @@ def classify(
                 points += _HEADER_POINTS
                 evidence.append(f"header:{name}")
 
-        for sign in builtin.get("signs", ()):
-            pat = _pattern(sign, prefix=False)
-            if pat and pat.search(text_n):
-                points += _SIGN_POINTS
-                evidence.append(f"sign:{sign}")
+        for signs, worth in ((builtin.get("strong_signs", ()), _STRONG_SIGN_POINTS),
+                             (builtin.get("signs", ()), _SIGN_POINTS)):
+            for sign in signs:
+                pat = _pattern(sign, prefix=False)
+                if pat and pat.search(text_n):
+                    points += worth
+                    evidence.append(f"sign:{sign}")
 
         # Ties go to merchant-name evidence, then to the earlier category
         key = (points, any(e.startswith("name:") for e in evidence))

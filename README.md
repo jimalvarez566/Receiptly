@@ -87,7 +87,7 @@ Dark fintech SaaS interface (Stripe/Linear aesthetic). Run locally with `npm run
 
 | Page | Route | Description |
 |---|---|---|
-| Dashboard | `/` | Summary cards, weekly upload chart and flag-type chart |
+| Dashboard | `/` | Review-queue cards, then for a chosen range (30 days, 90 days, 12 months, all time): spend over time (total vs. flagged, line), spend by category and flags by type (bars), and an employees table (admins only) |
 | Receipts List | `/receipts` | Paginated table with status filter and CSV export; click any row to open detail |
 | Receipt Detail | `/receipts/:id` | Original receipt image or PDF, fraud score, OCR fields, line items, fraud flags, approve/reject/re-analyze, "Why this score?" AI explanation |
 | Upload | `/upload` | Drag-and-drop zone, plus **Take photo** on phones; redirects to detail page on success |
@@ -107,7 +107,7 @@ Dark fintech SaaS interface (Stripe/Linear aesthetic). Run locally with `npm run
 | `DELETE` | `/api/v1/receipts/{id}` | Delete a receipt and its file. Admins: any in the business; members: own receipts until approved or rejected |
 | `GET`    | `/api/v1/receipts/{id}/image-url` | Returns a short-lived signed link to the receipt's original file (image or PDF). Members: own receipts only |
 | `GET`    | `/api/v1/receipts` | List receipts (paginated, filterable by status) |
-| `GET`    | `/api/v1/receipts/stats` | Dashboard totals. Members: own receipts only |
+| `GET`    | `/api/v1/receipts/stats?range=30d\|90d\|12m\|all` | Dashboard numbers: review-queue counts now, plus spend over time, by category, flags by type and (admins) per employee for the range, by transaction date. Members: own receipts only |
 | `GET`    | `/api/v1/receipts/export` | CSV download (optional `status`). Members: own receipts only |
 | `GET`    | `/api/v1/auth/me` | Current user + business memberships |
 | `POST`   | `/api/v1/tenants` | Create a business |
@@ -201,6 +201,41 @@ link from `GET /api/v1/receipts/{id}/image-url`.
   the business, members for their own receipts only.
 - Expiry stops new loads but does not recall a file a browser has already
   loaded. To cut a file off completely, delete its Storage object.
+
+### Synthetic business (demo data and detector accuracy)
+
+Ten real receipts can't train or evaluate a detector, so `backend/synthetic/`
+generates a year of labelled receipts for a made-up business: seven employees
+with department-shaped habits (trips, client dinners, equipment, parking),
+seasonal volume, and about 10% planted fraud across the ACFE's expense-fraud
+schemes (resubmitted and shared receipts, inflated totals, split checks, meals
+kept just under the limit, a spending spike, personal purchases, late-night bar
+tabs). Receipt text is written the way OCR reads a printed receipt, so the real
+categorizer and duplicate checks run on it unchanged.
+
+```bash
+cd backend
+python seed_synthetic_business.py --admin-from-tenant <one of your business ids>
+python -m synthetic.evaluate --tenant-id <new id>      # detection report again
+python seed_synthetic_business.py --remove <new id>   # only removes synthetic businesses
+```
+
+Seeding inserts receipts in submission order and runs each through the real
+fraud pipeline, then reviews older ones the way a manager would. It ends with a
+detection report: per scheme, how many planted receipts got a scored flag and
+from which detector, plus recall, false-positive rate and per-detector
+precision. Same `--seed`, same receipts, so reports before and after a change
+are comparable. `--with-images` also uploads each receipt's picture to Storage.
+
+**Isolation Forest (planned).** The synthetic business is its test bed: it
+gives a year of history per employee and labels to measure against. A model
+would score each receipt on features such as amount relative to the employee's
+and the category's usual, hour and weekday, days from purchase to submission,
+merchant novelty for the employee, and the employee's recent submission rate,
+trained on the business's own history and introduced in shadow mode like the
+other anomaly rules. It is judged with `synthetic.evaluate` against today's
+detectors on the same seed, and against the schemes they miss (threshold
+hugging, split checks, after-hours spending).
 
 ### Tests
 The backend test suite (pytest) covers the fraud scorer, policy rules, hashing, auth, tenants and roles, policy editing, signed image URLs and invitations. Run it with `pytest` from `backend/`.

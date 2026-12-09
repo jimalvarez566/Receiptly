@@ -307,3 +307,37 @@ async def test_lookup_accepts_a_bare_list_body(monkeypatch):
     )
     uid = await supabase_client.lookup_user_id_by_email("list@x.com")
     assert str(uid) == target["id"]
+
+
+# --- get_user_email -----------------------------------------------------------
+
+def _gotrue(monkeypatch, response: httpx.Response):
+    seen = {}
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        return response
+
+    monkeypatch.setattr(
+        supabase_client, "_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(_handler)),
+    )
+    return seen
+
+
+async def test_get_user_email(monkeypatch):
+    seen = _gotrue(monkeypatch, httpx.Response(200, json={"id": "x", "email": "pat@example.com"}))
+    uid = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    assert await supabase_client.get_user_email(uid) == "pat@example.com"
+    assert seen["path"].endswith(f"/auth/v1/admin/users/{uid}")
+
+
+async def test_get_user_email_unknown_user(monkeypatch):
+    _gotrue(monkeypatch, httpx.Response(404, json={"msg": "User not found"}))
+    assert await supabase_client.get_user_email("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") is None
+
+
+async def test_get_user_email_failure_raises(monkeypatch):
+    _gotrue(monkeypatch, httpx.Response(500))
+    with pytest.raises(httpx.HTTPStatusError):
+        await supabase_client.get_user_email("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")

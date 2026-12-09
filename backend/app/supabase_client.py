@@ -83,6 +83,20 @@ async def lookup_user_id_by_email(email: str) -> UUID | None:
     )
 
 
+async def get_user_email(user_id: UUID) -> str | None:
+    """The account email for ``user_id``, or ``None`` if there is no such account.
+
+    Raises for any other failure.
+    """
+    async with _client() as c:
+        resp = await c.get(_url(f"/auth/v1/admin/users/{user_id}"))
+    if resp.status_code == 404:
+        return None
+    resp.raise_for_status()
+    email = resp.json().get("email")
+    return email if isinstance(email, str) and email else None
+
+
 async def upload_object(path: str, data: bytes, content_type: str) -> None:
     """Upload ``data`` to the configured Storage bucket at ``path`` (no leading slash)."""
     bucket = settings.SUPABASE_STORAGE_BUCKET
