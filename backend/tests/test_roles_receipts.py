@@ -26,7 +26,7 @@ def _mock_upload_deps(monkeypatch):
     monkeypatch.setattr(supabase_client, "upload_object", _upload)
     monkeypatch.setattr(supabase_client, "delete_object", _delete)
     monkeypatch.setattr(receipts_module, "extract_receipt_data", lambda path: OCRResult())
-    monkeypatch.setattr(receipts_module, "compute_image_hash", lambda path: "0" * 16)
+    monkeypatch.setattr(receipts_module, "compute_image_hash", lambda path, text_region=None: "0" * 16)
     monkeypatch.setattr(receipts_module, "run_fraud_pipeline", _pipeline)
 
 

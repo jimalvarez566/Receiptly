@@ -13,6 +13,8 @@ them from box geometry first:
   rather than from its axis-aligned bounding box, which a tilted line inflates.
   The footer cutoff is taken relative to where the text sits, not the image
   edges, since a photo includes table and background around the receipt.
+* Text region — the tilted rectangle around all the text on the first page,
+  returned for duplicate detection to hash in place of the whole photo.
 """
 
 import logging
@@ -43,6 +45,12 @@ _MIN_SCORE = 0.5
 # Two boxes are on the same row when their centres differ by less than this
 # fraction of the shorter box's height.
 _ROW_TOLERANCE = 0.5
+
+# Stray text (see _main_block), in glyph heights: centred this far outside the
+# text column, or this far above or below the rest, in a group this small.
+_STRAY_SIDE_GAP = 3
+_STRAY_END_GAP = 8
+_STRAY_END_MAX_BOXES = 2
 
 _pipeline = None
 _pipeline_lock = threading.Lock()
@@ -96,13 +104,13 @@ def _edge_height(poly: np.ndarray) -> float:
     return (math.dist(tl, bl) + math.dist(tr, br)) / 2
 
 
-def _to_boxes(texts: list[str], scores: list[float], polys: list[np.ndarray]) -> list[_Box]:
-    keep = [(t.strip(), np.asarray(p, dtype=float)) for t, s, p in zip(texts, scores, polys)
+def _keep(texts: list[str], scores: list[float], polys: list[np.ndarray]) -> list[tuple[str, np.ndarray]]:
+    """Confident, non-empty detections as (text, polygon) pairs."""
+    return [(t.strip(), np.asarray(p, dtype=float)) for t, s, p in zip(texts, scores, polys)
             if t.strip() and s >= _MIN_SCORE]
-    if not keep:
-        return []
 
-    angle = _page_angle([p for _, p in keep])
+
+def _to_boxes(keep: list[tuple[str, np.ndarray]], angle: float) -> list[_Box]:
     cos_a, sin_a = math.cos(angle), math.sin(angle)
 
     boxes = []
@@ -149,8 +157,68 @@ def _to_lines(rows: list[list[_Box]]) -> list[TextLine]:
     ]
 
 
-def _read_page(img: Image.Image) -> list[TextLine]:
-    """OCR one page image and return its reconstructed lines, top to bottom."""
+def _main_block(polys: list[np.ndarray], angle: float) -> list[np.ndarray]:
+    """The detections that belong to the receipt, dropping stray text around it.
+
+    A phone photo can include other printed text: a laptop, a cable, another
+    document. Boxes centred well to the side of the receipt's text column, or
+    one or two boxes cut off from the top or bottom of the text by a wide gap,
+    are taken to be something else in the photo.
+    """
+    cos_a, sin_a = math.cos(angle), math.sin(angle)
+    boxes = []
+    for p in polys:
+        xr = p[:, 0] * cos_a + p[:, 1] * sin_a
+        yr = -p[:, 0] * sin_a + p[:, 1] * cos_a
+        boxes.append((p, float(xr.min()), float(xr.max()), float(yr.mean())))
+    glyph = statistics.median(_edge_height(p) for p in polys)
+
+    left = float(np.percentile([b[1] for b in boxes], 10)) - _STRAY_SIDE_GAP * glyph
+    right = float(np.percentile([b[2] for b in boxes], 90)) + _STRAY_SIDE_GAP * glyph
+    boxes = sorted((b for b in boxes if left <= (b[1] + b[2]) / 2 <= right), key=lambda b: b[3])
+
+    def trim_start(bs):
+        for i in range(min(_STRAY_END_MAX_BOXES, len(bs) - 1)):
+            if abs(bs[i + 1][3] - bs[i][3]) > _STRAY_END_GAP * glyph:
+                return bs[i + 1:]
+        return bs
+
+    boxes = trim_start(trim_start(boxes)[::-1])[::-1]
+    return [b[0] for b in boxes]
+
+
+def _text_region(
+    polys: list[np.ndarray], angle: float, size: tuple[int, int]
+) -> list[tuple[float, float]] | None:
+    """The rectangle around all of a page's text, padded by one glyph height.
+
+    The rectangle follows the page's tilt, so two photos of one receipt give
+    the same crop of the paper whatever the table, framing or angle. Corners
+    are top-left, top-right, bottom-right, bottom-left, as fractions of the
+    page's width and height (they may fall slightly outside 0-1 when text
+    reaches the image edge).
+    """
+    if not polys:
+        return None
+    cos_a, sin_a = math.cos(angle), math.sin(angle)
+    pts = np.vstack([p[:4] for p in polys])
+    # Into the de-tilted frame, as in _to_boxes
+    xr = pts[:, 0] * cos_a + pts[:, 1] * sin_a
+    yr = -pts[:, 0] * sin_a + pts[:, 1] * cos_a
+    pad = statistics.median(_edge_height(p) for p in polys)
+    x0, x1 = xr.min() - pad, xr.max() + pad
+    y0, y1 = yr.min() - pad, yr.max() + pad
+
+    width, height = size
+    return [
+        (round(float((x * cos_a - y * sin_a) / width), 5),
+         round(float((x * sin_a + y * cos_a) / height), 5))
+        for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+    ]
+
+
+def _read_page(img: Image.Image) -> tuple[list[TextLine], list[tuple[float, float]] | None]:
+    """OCR one page image; return its reconstructed lines (top to bottom) and text region."""
     # Phone photos store rotation in EXIF; Paddle takes a BGR array like OpenCV.
     rgb = ImageOps.exif_transpose(img).convert("RGB")
     bgr = np.ascontiguousarray(np.asarray(rgb)[:, :, ::-1])
@@ -159,8 +227,13 @@ def _read_page(img: Image.Image) -> list[TextLine]:
     with _pipeline_lock:  # one predictor shared across upload threads
         page = pipeline.predict(bgr)[0]
 
-    boxes = _to_boxes(page["rec_texts"], page["rec_scores"], page["rec_polys"])
-    return _to_lines(_group_rows(boxes))
+    keep = _keep(page["rec_texts"], page["rec_scores"], page["rec_polys"])
+    if not keep:
+        return [], None
+    polys = [p for _, p in keep]
+    angle = _page_angle(polys)
+    lines = _to_lines(_group_rows(_to_boxes(keep, angle)))
+    return lines, _text_region(_main_block(polys, angle), angle, rgb.size)
 
 
 def extract(file_path: str) -> OCRResult:
@@ -186,8 +259,10 @@ def extract(file_path: str) -> OCRResult:
         if not images:
             return result
 
-        pages = [_read_page(img) for img in images]
+        read = [_read_page(img) for img in images]
+        pages = [lines for lines, _ in read]
         raw_text = "\n".join(line.text for lines in pages for line in lines)
+        result.text_region = read[0][1]
 
         # Merchant: tallest line in the upper 60 % of the first page's text
         first = pages[0]

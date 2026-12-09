@@ -14,7 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app import supabase_client
-from app.auth import ROLE_ADMIN, RequestContext, get_current_context, can_view_receipt, require_admin
+from app.auth import (
+    ROLE_ADMIN,
+    RequestContext,
+    can_delete_receipt,
+    can_view_receipt,
+    get_current_context,
+    require_admin,
+)
 from app.config import settings
 from app.database import get_db
 from app.models.fraud_flag import FraudFlag
@@ -26,6 +33,7 @@ from app.services.fraud_detection_pipeline import run_fraud_pipeline
 from app.services.fraud_scorer import is_shadow
 from app.services.gemini_explainer import call_gemini
 from app.services.ocr import extract_receipt_data
+from app.services.receipt_deletion import remove_receipt
 from app.services.receipt_presenter import present_receipts
 from app.services.receipt_reports import receipt_stats, receipts_to_csv
 
@@ -105,11 +113,12 @@ async def upload_receipt(
     tmp.close()
 
     try:
-        # OCR and hash run in a thread pool so they don't block the event loop
+        # OCR and hash run in a thread pool so they don't block the event loop.
+        # The hash covers only the text OCR found, so it waits for OCR.
         loop = asyncio.get_event_loop()
-        ocr, image_hash = await asyncio.gather(
-            loop.run_in_executor(None, extract_receipt_data, tmp_path),
-            loop.run_in_executor(None, compute_image_hash, tmp_path),
+        ocr = await loop.run_in_executor(None, extract_receipt_data, tmp_path)
+        image_hash = await loop.run_in_executor(
+            None, compute_image_hash, tmp_path, ocr.text_region
         )
 
         object_path = f"{context.tenant_id}/{uuid.uuid4().hex}{ext}"
@@ -256,8 +265,8 @@ async def review_receipt(
 
     Sets status to 'approved' or 'rejected' and records the review timestamp.
     When the receipt has duplicate flags the response includes
-    original_receipt_id — the earliest submission with the same image hash —
-    so reviewers can distinguish the original from a re-submission.
+    original_receipt_id — the earliest submission it was flagged as a
+    duplicate of — so reviewers can distinguish the original from a re-submission.
 
     Note: the optional review note is logged but not yet persisted
     (requires a schema migration to add a review_note column).
@@ -282,15 +291,21 @@ async def review_receipt(
     if body.note:
         logger.info("Review note for receipt %d: %s", receipt_id, body.note)
 
-    # Find the earliest receipt with the same hash when duplicate flags exist,
-    # so reviewers know whether they are looking at the original or a copy.
-    # Scoped to the caller's business — a duplicate chain never crosses tenants.
+    # Find the earliest receipt this one's duplicate flags point at, so
+    # reviewers know whether they are looking at the original or a copy.
+    # (Near-duplicate photos rarely share an exact hash, so the flags are the
+    # record of what matched.) Scoped to the caller's business — a duplicate
+    # chain never crosses tenants.
     original_receipt_id: int | None = None
-    has_duplicate_flag = any(f.flag_type == "duplicate" for f in receipt.fraud_flags)
-    if has_duplicate_flag and receipt.image_hash:
+    duplicate_ids = {
+        f.details.get("duplicate_receipt_id")
+        for f in receipt.fraud_flags
+        if f.flag_type == "duplicate" and isinstance(f.details, dict)
+    } - {None}
+    if duplicate_ids:
         earliest = await db.execute(
             select(Receipt.id)
-            .where(Receipt.image_hash == receipt.image_hash)
+            .where(Receipt.id.in_(duplicate_ids))
             .where(Receipt.tenant_id == context.tenant_id)
             .where(Receipt.id != receipt_id)
             .order_by(Receipt.created_at.asc())
@@ -378,6 +393,41 @@ async def get_receipt(
     """Retrieve a receipt by ID within the caller's active business."""
     receipt = await _get_receipt_for(context, receipt_id, db)
     return (await present_receipts([receipt], context, db))[0]
+
+
+@router.delete("/{receipt_id}", status_code=204)
+async def delete_receipt(
+    receipt_id: Annotated[int, PathParam(ge=1, le=2**31 - 1)],
+    context: RequestContext = Depends(get_current_context),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Delete a receipt and its file, e.g. one uploaded by mistake.
+
+    Admins can delete any receipt in their business; members only their own,
+    until it has been approved or rejected. Unreviewed receipts flagged as
+    matching this one lose those flags and are rescored (see receipt_deletion).
+    """
+    receipt = await _get_receipt_for(context, receipt_id, db)
+    if not can_delete_receipt(context, receipt):
+        raise HTTPException(
+            status_code=403,
+            detail=f"This receipt has been {receipt.status}, so only an admin can delete it",
+        )
+
+    image_path = receipt.image_path
+    await remove_receipt(receipt, db)
+    # Commit before removing the file: if that fails, a stray file is left
+    # behind, never a receipt whose image is missing.
+    await db.commit()
+    try:
+        await supabase_client.delete_object(image_path)
+    except Exception as exc:  # noqa: BLE001 — the receipt is already gone
+        logger.warning(
+            "Deleted receipt %d but not its file %s: %s", receipt_id, image_path, exc
+        )
+
+    logger.info("Receipt %d deleted by user %s", receipt_id, context.user_id)
+    return Response(status_code=204)
 
 
 @router.get("", response_model=ReceiptListResponse)

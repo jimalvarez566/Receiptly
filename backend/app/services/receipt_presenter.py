@@ -4,12 +4,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import ROLE_ADMIN, RequestContext
+from app.models.fraud_flag import RECEIPT_REFERENCE_KEYS as _KEYS
 from app.models.receipt import Receipt
 from app.schemas.receipt import ReceiptResponse
-
-# Flag-details keys that point at another receipt: the image-duplicate check
-# and the historical content-match anomaly.
-_KEYS = ("duplicate_receipt_id", "matching_receipt_id")
 
 
 def _as_int(value) -> int | None:

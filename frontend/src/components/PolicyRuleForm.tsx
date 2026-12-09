@@ -213,6 +213,11 @@ export function PolicyRuleForm({ mode, rule, onSaved, onCancel }: Props) {
             value={f.catText}
             onChange={(e) => set('catText', e.target.value)}
           />
+          <p className="mt-1 text-xs text-[#737373]">
+            Keywords match whole words in the merchant name. Meals, travel and
+            supplies are also recognized from the receipt itself (a server and
+            table, a hotel folio, toner and paper).
+          </p>
         </div>
       )}
 

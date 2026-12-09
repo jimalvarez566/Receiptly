@@ -50,6 +50,10 @@ class OCRResult:
     raw_text: str = ""
     confidence: Decimal = Decimal("0")
     engine: str | None = None
+    # Corners (top-left, top-right, bottom-right, bottom-left) of the rectangle
+    # around the first page's text, as fractions of the page's width and height.
+    # Duplicate detection hashes this crop; None when no text was read.
+    text_region: list[tuple[float, float]] | None = None
 
 
 @dataclass
@@ -144,6 +148,9 @@ def _parse_date_time(text: str) -> tuple[date | None, str | None]:
         if found_date:
             break
 
+    if found_date is None:
+        found_date = _parse_day_month_year(text)
+
     time_match = re.search(
         r"\b(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|am|pm)?)\b", text
     )
@@ -151,6 +158,30 @@ def _parse_date_time(text: str) -> tuple[date | None, str | None]:
         found_time = time_match.group(1).strip()
 
     return found_date, found_time
+
+
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+# Day, month name, year: "08-Dec-2026", "8 Dec 2026", "08DEC26". The year needs
+# no boundary after it, since OCR can run the time into it ("08-Dec-202610:36").
+_DAY_MONTH_YEAR = re.compile(
+    rf"(?<!\d)(\d{{1,2}})[\s\-/.]*({'|'.join(_MONTHS)})[a-z]*\.?[\s\-/.,]*(\d{{4}}|\d{{2}}(?!\d))",
+    re.IGNORECASE,
+)
+
+
+def _parse_day_month_year(text: str) -> date | None:
+    for match in _DAY_MONTH_YEAR.finditer(text):
+        day, month, year = match.groups()
+        try:
+            return date(
+                int(year) if len(year) == 4 else 2000 + int(year),
+                _MONTHS.index(month.lower()) + 1,
+                int(day),
+            )
+        except ValueError:
+            continue
+    return None
 
 
 def _parse_total(text: str) -> Decimal | None:

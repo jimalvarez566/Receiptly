@@ -295,6 +295,9 @@ export const api = {
     return res.blob()
   },
 
+  deleteReceipt: (id: number): Promise<void> =>
+    request(`/api/v1/receipts/${id}`, { method: 'DELETE' }),
+
   analyzeReceipt: (id: number): Promise<Receipt> =>
     request(`/api/v1/receipts/${id}/analyze`, { method: 'POST', body: '{}' }),
 

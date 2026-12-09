@@ -55,6 +55,21 @@ async def test_delete_object(mock_transport):
     assert req.method == "DELETE"
 
 
+@pytest.mark.parametrize("status, raises", [(404, False), (400, True), (500, True)])
+async def test_delete_object_failures(monkeypatch, status, raises):
+    """A missing object counts as deleted; other failures raise."""
+    monkeypatch.setattr(
+        supabase_client,
+        "_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(status))),
+    )
+    if raises:
+        with pytest.raises(RuntimeError, match=str(status)):
+            await supabase_client.delete_object("1/x.png")
+    else:
+        await supabase_client.delete_object("1/x.png")
+
+
 # --- create_signed_url -------------------------------------------------------
 
 

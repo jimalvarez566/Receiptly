@@ -97,10 +97,16 @@ async def upload_object(path: str, data: bytes, content_type: str) -> None:
 
 
 async def delete_object(path: str) -> None:
-    """Delete the object at ``path`` from the configured Storage bucket."""
+    """Delete the object at ``path`` from the configured Storage bucket.
+
+    An object that is already gone counts as deleted; any other failure raises
+    ``RuntimeError``.
+    """
     bucket = settings.SUPABASE_STORAGE_BUCKET
     async with _client() as c:
-        await c.delete(_url(f"/storage/v1/object/{bucket}/{path}"))
+        resp = await c.delete(_url(f"/storage/v1/object/{bucket}/{path}"))
+    if resp.status_code >= 300 and resp.status_code != 404:
+        raise RuntimeError(f"Storage delete failed: {resp.status_code}")
 
 
 class StorageObjectNotFound(Exception):

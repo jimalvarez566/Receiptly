@@ -24,7 +24,6 @@ before it is trusted.
 
 import logging
 import math
-import re
 import statistics
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -36,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.fraud_flag import FraudFlag
 from app.models.policy_rule import PolicyRule
 from app.models.receipt import Receipt
+from app.utils.text import normalize
 
 logger = logging.getLogger(__name__)
 
@@ -332,5 +332,5 @@ async def _check_content_match(
 
 
 def _normalize_merchant(name: str) -> str:
-    """Lowercase, punctuation to spaces, whitespace collapsed."""
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", name.lower()).split())
+    """Lowercase, accents dropped, punctuation to spaces ("CAFÉ" and "Cafe" agree)."""
+    return normalize(name)

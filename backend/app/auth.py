@@ -212,3 +212,19 @@ def can_view_receipt(context: RequestContext, receipt: "Receipt") -> bool:
     if context.role == ROLE_ADMIN:
         return True
     return receipt.submitted_by_user_id == context.user_id
+
+
+# Once a reviewer has decided on a receipt it is part of the reimbursement
+# record, so its submitter can no longer delete it.
+REVIEWED_STATUSES = frozenset({"approved", "rejected"})
+
+
+def can_delete_receipt(context: RequestContext, receipt: "Receipt") -> bool:
+    """Admins may delete any receipt in their business; members their own,
+    until it has been approved or rejected. The caller checks the business."""
+    if context.role == ROLE_ADMIN:
+        return True
+    return (
+        receipt.submitted_by_user_id == context.user_id
+        and receipt.status not in REVIEWED_STATUSES
+    )

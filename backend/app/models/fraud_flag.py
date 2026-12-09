@@ -7,6 +7,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
+# Keys in FraudFlag.details that point at another receipt: the image-duplicate
+# check, and the short-window-duplicate and content-match rules.
+RECEIPT_REFERENCE_KEYS = ("duplicate_receipt_id", "matching_receipt_id")
+
 
 class FraudFlag(Base):
     __tablename__ = "fraud_flags"

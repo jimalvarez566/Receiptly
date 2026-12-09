@@ -274,6 +274,16 @@ async def test_content_match_flags_resubmission_by_same_employee(db_session):
     assert "this employee submitted earlier" in flag.description
 
 
+async def test_content_match_ignores_accents_in_merchant(db_session):
+    """Real photos: OCR read 'CAFÉ' on one and 'CAFE' on the other."""
+    biz = await _business(db_session, MATCH)
+    first = await _receipt(db_session, biz, uuid.uuid4(), 3.60, merchant="Café Rio")
+    r = await _receipt(db_session, biz, uuid.uuid4(), 3.60, merchant="CAFE RIO")
+
+    [flag] = await detect_anomalies(r, db_session)
+    assert flag.details["matching_receipt_id"] == first.id
+
+
 @pytest.mark.parametrize("change", [
     {"amount": 70.86},
     {"day": _DAY - timedelta(days=1)},

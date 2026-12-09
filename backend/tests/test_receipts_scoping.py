@@ -25,7 +25,7 @@ def _mock_upload_deps(monkeypatch):
     monkeypatch.setattr(supabase_client, "upload_object", _upload)
     monkeypatch.setattr(supabase_client, "delete_object", _delete)
     monkeypatch.setattr(receipts_module, "extract_receipt_data", lambda path: OCRResult())
-    monkeypatch.setattr(receipts_module, "compute_image_hash", lambda path: "0" * 16)
+    monkeypatch.setattr(receipts_module, "compute_image_hash", lambda path, text_region=None: "0" * 16)
     monkeypatch.setattr(receipts_module, "run_fraud_pipeline", _pipeline)
 
 
@@ -144,3 +144,34 @@ async def test_review_original_receipt_id_is_tenant_scoped(client, db_session, u
     )
     assert resp.status_code == 200
     assert resp.json()["original_receipt_id"] is None  # A's receipt must be invisible
+
+
+async def test_review_original_receipt_id_comes_from_duplicate_flags(client, db_session, user_a_id):
+    """Two photos of one receipt rarely share an exact hash; the flag records the match."""
+    ace = await _seed(db_session, uuid.UUID(user_a_id), "AceCo")
+    original = Receipt(
+        image_path="a/1.jpg", tenant_id=ace.id, submitted_by_user_id=uuid.UUID(user_a_id),
+        status="analyzed", image_hash="t1:" + "f" * 16,
+    )
+    db_session.add(original)
+    await db_session.flush()
+    copy = Receipt(
+        image_path="a/2.jpg", tenant_id=ace.id, submitted_by_user_id=uuid.UUID(user_a_id),
+        status="flagged", image_hash="t1:" + "f" * 15 + "e",
+    )
+    db_session.add(copy)
+    await db_session.flush()
+    db_session.add(FraudFlag(
+        receipt_id=copy.id, flag_type="duplicate", severity="high", description="dup",
+        details={"duplicate_receipt_id": original.id, "hash_distance": 1}, confidence_score=98,
+    ))
+    await db_session.commit()
+
+    resp = await client.request(
+        "PATCH",
+        f"/api/v1/receipts/{copy.id}/review",
+        json={"decision": "rejected"},
+        headers={"Authorization": f"Bearer {make_token(user_a_id)}", "X-Tenant-ID": str(ace.id)},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["original_receipt_id"] == original.id

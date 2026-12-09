@@ -9,6 +9,7 @@ from app.models.fraud_flag import FraudFlag
 from app.models.policy_rule import PolicyRule
 from app.models.receipt import Receipt
 from app.services.anomaly_detector import RULE_TYPES as ANOMALY_RULE_TYPES
+from app.utils.text import normalize
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +20,7 @@ async def validate_receipt(receipt: Receipt, db: AsyncSession) -> list[FraudFlag
     Supported rule types:
     - amount_limit:           total exceeds a per-category cap
     - future_date:            transaction date is in the future
-    - vendor_category:        merchant doesn't match any allowed expense category
+    - vendor_category:        receipt's category isn't an allowed expense category
     - round_number:           total is a suspiciously round number
     - short_window_duplicate: same employee submits a similar receipt within a time window
 
@@ -149,11 +150,12 @@ def _check_future_date(rule: PolicyRule, receipt: Receipt) -> FraudFlag | None:
 
 
 def _check_vendor_category(rule: PolicyRule, receipt: Receipt) -> FraudFlag | None:
-    """Flag when the merchant doesn't match any allowed expense category.
+    """Flag when the receipt's category isn't one of the allowed categories.
 
-    Parameters store a dict of category -> keyword list. The merchant name is
-    checked case-insensitively against every keyword in every allowed category.
-    If at least one keyword matches, the receipt passes.
+    ``receipt.category`` is set by ``categorizer`` (run first by the fraud
+    pipeline) from the merchant name and the receipt's printed text, using
+    these categories' keywords. A receipt with no merchant and no category
+    is skipped: OCR read too little to judge.
 
     Example parameters:
         {
@@ -164,31 +166,26 @@ def _check_vendor_category(rule: PolicyRule, receipt: Receipt) -> FraudFlag | No
             }
         }
     """
-    if receipt.merchant is None:
-        return None
-
     allowed_categories: dict = rule.parameters.get("allowed_categories", {})
     if not allowed_categories:
         logger.warning("Rule '%s' has empty 'allowed_categories'; skipping", rule.rule_name)
         return None
 
-    merchant_lower = receipt.merchant.lower()
-    for category, keywords in allowed_categories.items():
-        for keyword in keywords:
-            if keyword.lower() in merchant_lower:
-                logger.debug(
-                    "Merchant '%s' matched category '%s' via keyword '%s'",
-                    receipt.merchant, category, keyword,
-                )
-                return None  # matched — receipt is fine
+    category = (receipt.category or "").lower()
+    if category and category in {c.lower() for c in allowed_categories}:
+        return None
+    if receipt.merchant is None and not category:
+        return None
 
     matched_categories = list(allowed_categories.keys())
+    source = f"Merchant '{receipt.merchant}'" if receipt.merchant else "This receipt"
+    found = f" (recognized as {receipt.category})" if receipt.category else ""
     return FraudFlag(
         receipt_id=receipt.id,
         flag_type="policy_violation",
         severity=rule.severity,
         description=(
-            f"Merchant '{receipt.merchant}' does not match any approved expense "
+            f"{source}{found} does not match any approved expense "
             f"category ({', '.join(matched_categories)}) "
             f"(rule: '{rule.rule_name}')."
         ),
@@ -196,6 +193,7 @@ def _check_vendor_category(rule: PolicyRule, receipt: Receipt) -> FraudFlag | No
             "rule_id": rule.id,
             "rule_name": rule.rule_name,
             "merchant": receipt.merchant,
+            "category": receipt.category,
             "allowed_categories": matched_categories,
         },
         confidence_score=Decimal("85.00"),
@@ -254,7 +252,7 @@ async def _check_short_window_duplicate(
 
     Matching criteria (all must hold):
     - Same submitter (every employee submits their own receipts)
-    - Merchant name overlap (one contains the other, case-insensitive)
+    - Merchant name overlap (one contains the other, ignoring case and accents)
     - Amount within tolerance percentage
     - Submitted (created_at) within the configured window
     """
@@ -282,15 +280,18 @@ async def _check_short_window_duplicate(
     if not candidates:
         return None
 
-    merchant_lower = receipt.merchant.lower()
+    merchant_norm = normalize(receipt.merchant)
 
     for cand_id, cand_merchant, cand_amount, _ in candidates:
         if cand_merchant is None or cand_amount is None:
             continue
 
-        # Merchant overlap check: one name contains the other
-        cand_lower = cand_merchant.lower()
-        if merchant_lower not in cand_lower and cand_lower not in merchant_lower:
+        # Merchant overlap check: one name contains the other, ignoring case,
+        # accents and punctuation (OCR reads "CAFÉ" on one photo, "CAFE" on the next)
+        cand_norm = normalize(cand_merchant)
+        if not merchant_norm or not cand_norm:
+            continue
+        if merchant_norm not in cand_norm and cand_norm not in merchant_norm:
             continue
 
         # Amount similarity check

@@ -37,6 +37,8 @@ export function ReceiptDetail() {
 
   const [actionState, setActionState] = useState<ActionState>('idle')
   const [actionError, setActionError] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const [explanation, setExplanation] = useState<string | null>(null)
   const [explainVisible, setExplainVisible] = useState(false)
@@ -102,6 +104,20 @@ export function ReceiptDetail() {
     })
   }
 
+  const remove = async () => {
+    setDeleting(true)
+    setActionError(null)
+    try {
+      await api.deleteReceipt(Number(id))
+      // Replace, so Back doesn't return to a receipt that no longer exists
+      navigate('/receipts', { replace: true })
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to delete receipt')
+      setDeleting(false)
+      setConfirmDelete(false)
+    }
+  }
+
   const handleExplain = async () => {
     if (explanation !== null) {
       setExplainVisible((v) => !v)
@@ -160,8 +176,10 @@ export function ReceiptDetail() {
   const originalReceiptId =
     Number.isInteger(parsedOriginalId) && parsedOriginalId > 0 ? parsedOriginalId : null
 
-  const isBusy = actionState === 'loading'
+  const isBusy = actionState === 'loading' || deleting
   const canReview = receipt.status !== 'approved' && receipt.status !== 'rejected'
+  // Members only ever see their own receipts, and can delete them until reviewed
+  const canDelete = isAdmin || canReview
 
   return (
     <div className="max-w-2xl p-4 md:p-8 break-words">
@@ -341,7 +359,28 @@ export function ReceiptDetail() {
             {actionState === 'loading' ? 'Analyzing…' : 'Re-analyze'}
           </ActionButton>
         )}
+        {canDelete && !confirmDelete && (
+          <span className="ml-auto">
+            <ActionButton onClick={() => setConfirmDelete(true)} disabled={isBusy} variant="neutral">
+              Delete
+            </ActionButton>
+          </span>
+        )}
       </div>
+
+      {canDelete && confirmDelete && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-[#e5e5e5]">
+            Delete receipt #{receipt.id}? This can't be undone.
+          </span>
+          <ActionButton onClick={() => setConfirmDelete(false)} disabled={deleting} variant="neutral">
+            Cancel
+          </ActionButton>
+          <ActionButton onClick={remove} disabled={deleting} variant="reject">
+            {deleting ? 'Deleting…' : 'Delete'}
+          </ActionButton>
+        </div>
+      )}
 
       {actionError && (
         <p className="mt-3 text-xs text-red-400">{actionError}</p>

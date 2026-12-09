@@ -126,47 +126,56 @@ _ALLOWED_CATEGORIES = {
 
 
 class TestVendorCategory:
-    def test_no_merchant_skips(self, make_receipt, make_rule):
-        receipt = make_receipt(merchant=None)
+    """The rule checks receipt.category, which the pipeline sets first (see
+    test_categorizer for how receipts are categorized)."""
+
+    def test_nothing_read_skips(self, make_receipt, make_rule):
+        receipt = make_receipt(merchant=None, category=None)
         rule = make_rule("vendor_category", _ALLOWED_CATEGORIES)
         assert _check_vendor_category(rule, receipt) is None
 
     def test_empty_allowed_categories_skips(self, make_receipt, make_rule):
-        receipt = make_receipt(merchant="Starbucks")
+        receipt = make_receipt(merchant="Starbucks", category=None)
         rule = make_rule("vendor_category", {"allowed_categories": {}})
         assert _check_vendor_category(rule, receipt) is None
 
-    def test_known_merchant_passes(self, make_receipt, make_rule):
-        receipt = make_receipt(merchant="Starbucks")
+    def test_allowed_category_passes(self, make_receipt, make_rule):
+        receipt = make_receipt(merchant="Seaside Sushi House", category="meals")
         rule = make_rule("vendor_category", _ALLOWED_CATEGORIES)
         assert _check_vendor_category(rule, receipt) is None
 
-    def test_case_insensitive_match_passes(self, make_receipt, make_rule):
-        receipt = make_receipt(merchant="STARBUCKS RESERVE #1234")
+    def test_category_comparison_is_case_insensitive(self, make_receipt, make_rule):
+        receipt = make_receipt(merchant="Marriott Downtown", category="Travel")
         rule = make_rule("vendor_category", _ALLOWED_CATEGORIES)
         assert _check_vendor_category(rule, receipt) is None
 
-    def test_partial_name_match_passes(self, make_receipt, make_rule):
-        """'Marriott Downtown' should match via 'marriott' keyword."""
-        receipt = make_receipt(merchant="Marriott Downtown Chicago")
-        rule = make_rule("vendor_category", _ALLOWED_CATEGORIES)
-        assert _check_vendor_category(rule, receipt) is None
-
-    def test_unknown_merchant_flags(self, make_receipt, make_rule):
-        receipt = make_receipt(merchant="Rainbow Roll Sushi")
+    def test_uncategorized_merchant_flags(self, make_receipt, make_rule):
+        receipt = make_receipt(merchant="Glow Day Spa", category=None)
         rule = make_rule("vendor_category", _ALLOWED_CATEGORIES, severity="medium")
         flag = _check_vendor_category(rule, receipt)
         assert isinstance(flag, FraudFlag)
         assert flag.flag_type == "policy_violation"
         assert flag.severity == "medium"
         assert flag.confidence_score == Decimal("85.00")
-        assert flag.details["merchant"] == "Rainbow Roll Sushi"
+        assert flag.details["merchant"] == "Glow Day Spa"
+        assert flag.details["category"] is None
+        assert flag.description.startswith("Merchant 'Glow Day Spa' does not match")
 
-    def test_target_matches_supplies(self, make_receipt, make_rule):
-        """'TARGET' should match 'target' keyword in supplies category."""
-        receipt = make_receipt(merchant="TARGET")
+    def test_category_outside_this_rule_flags(self, make_receipt, make_rule):
+        """Categorized against another rule's categories, but not one of these."""
+        receipt = make_receipt(merchant="GitHub", category="software")
         rule = make_rule("vendor_category", _ALLOWED_CATEGORIES)
-        assert _check_vendor_category(rule, receipt) is None
+        flag = _check_vendor_category(rule, receipt)
+        assert flag is not None
+        assert flag.details["category"] == "software"
+        assert "(recognized as software)" in flag.description
+
+    def test_unread_merchant_with_disallowed_category_flags(self, make_receipt, make_rule):
+        receipt = make_receipt(merchant=None, category="software")
+        rule = make_rule("vendor_category", _ALLOWED_CATEGORIES)
+        flag = _check_vendor_category(rule, receipt)
+        assert flag is not None
+        assert flag.description.startswith("This receipt (recognized as software)")
 
 
 # ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.fraud_flag import FraudFlag
 from app.models.receipt import Receipt
 from app.services.anomaly_detector import detect_anomalies
+from app.services.categorizer import categorize_receipt
 from app.services.duplicate_detector import detect_duplicates
 from app.services.fraud_scorer import calculate_score, is_shadow
 from app.services.policy_validator import validate_receipt
@@ -16,7 +17,8 @@ async def run_fraud_pipeline(receipt: Receipt, db: AsyncSession) -> list[FraudFl
     """Run all fraud detectors on a receipt and update it in place.
 
     Executes in order:
-    1. Duplicate detection  — uses receipt.image_hash (skipped if not set)
+    0. Categorization       — sets receipt.category from the merchant and OCR text
+    1. Duplicate detection  — image hash and printed content vs. the business's receipts
     2. Policy validation    — checks all active policy rules
     3. Anomaly detection    — compares against the business's earlier receipts
     4. Fraud scoring        — combines flags into a 0-100 score + risk level
@@ -33,8 +35,16 @@ async def run_fraud_pipeline(receipt: Receipt, db: AsyncSession) -> list[FraudFl
     """
     all_flags: list[FraudFlag] = []
 
-    # Step 1: duplicate detection (skipped when image_hash not yet computed)
-    duplicate_flags = await detect_duplicates(receipt, db) if receipt.image_hash else []
+    # Step 0: expense category, which the vendor-category and per-category
+    # amount-limit rules check; recomputed on every run so keyword edits apply
+    try:
+        receipt.category = (await categorize_receipt(receipt, db)).category
+    except Exception:
+        logger.exception("Categorizing receipt %d failed", receipt.id)
+        receipt.category = None
+
+    # Step 1: duplicate detection (by image hash when there is one, and by content)
+    duplicate_flags = await detect_duplicates(receipt, db)
     if duplicate_flags:
         logger.warning(
             "Receipt %d — %d duplicate flag(s) detected",

@@ -134,6 +134,30 @@ Fetch a single receipt including its fraud flags.
 
 ---
 
+### `DELETE /api/v1/receipts/{id}`
+
+Delete a receipt, its fraud flags and its stored file — for example, one
+uploaded by mistake. Admins can delete any receipt in their business; members
+only their own, and only until it has been approved or rejected.
+
+Unreviewed receipts (`analyzed` or `flagged`) that were flagged as matching
+the deleted one (`duplicate_receipt_id` / `matching_receipt_id`) lose those
+flags and are rescored. Approved and rejected receipts keep their flags.
+
+**Path params**
+
+| Param | Type | Description |
+|---|---|---|
+| `id` | integer | Receipt ID |
+
+**Response `204`** — no body
+
+**Errors**
+- `403` — a member's receipt that is already approved or rejected, or a colleague's receipt
+- `404` — receipt not found in this business
+
+---
+
 ### `GET /api/v1/receipts`
 
 List receipts with pagination and optional status filter.

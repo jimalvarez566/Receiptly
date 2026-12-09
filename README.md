@@ -17,7 +17,7 @@ Receiptly is decision support, not automation: it surfaces evidence and a risk s
 | Auth | Supabase Auth — HS256 and ES256/JWKS JWTs, verified in FastAPI |
 | File storage | Supabase Storage, private `receipts` bucket keyed by `{tenant_id}/{uuid}.{ext}` |
 | Receipt extraction | PaddleOCR (PP-OCRv6) + geometry-aware field parsing; chosen over Tesseract by the eval harness in `backend/eval/` |
-| Duplicate detection | `imagehash` perceptual hashing (pHash) |
+| Duplicate detection | `imagehash` difference hash (dHash) of the receipt's text region |
 | AI explanation | Gemini 3.5 Flash-Lite |
 | Anomaly detection | scikit-learn + historical pattern features (Fall 2026) |
 | Web frontend | React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui, React Router |
@@ -32,7 +32,7 @@ The Spring 2026 MVP pipeline, plus Supabase multi-tenant auth added in September
 Every receipt upload automatically runs the full pipeline:
 
 ```
-Upload → OCR + pHash (parallel) → Duplicate Detection → Policy Validation → Anomaly Detection → Fraud Scoring → Response
+Upload → OCR → image hash → Categorization → Duplicate Detection → Policy Validation → Anomaly Detection → Fraud Scoring → Response
 ```
 
 ### OCR Service (`app/services/ocr/`)
@@ -50,9 +50,14 @@ Model size is set by `OCR_PADDLE_MODEL` (`tiny` / `small` / `medium`, default `s
 ### Fraud Detection Services
 
 **Duplicate Detector** (`app/services/duplicate_detector.py`)
-- Computes a perceptual hash (pHash) of each uploaded image
-- Compares against all existing hashes using Hamming distance (threshold ≤ 10/64 bits)
-- Flags near-identical images even when re-photographed at different angles or brightness
+Flags a receipt as a duplicate of another in the business when either signal matches:
+- **Image**: hashes only the receipt, not the whole photo. OCR reports the tilted rectangle around the receipt's text (ignoring stray text beside it, such as a laptop or cable), which is flattened, evened out for shadows, and hashed (dHash); hashes within 10/64 bits match. Catches re-uploads and near-identical photos: about 9 in 10 simulated re-photographs, with no false matches between different receipts. Hashes carry a `t1:` prefix; older whole-photo hashes are only compared with each other
+- **Content**: same total, same date, and a printed time of day in common, with text that reads alike (≥ 50% of words shared). Catches another photo of the same receipt when the image changes too much to hash, e.g. crumpled or on a different table. The time keeps the same order bought on another day, or later the same day, from matching. When either date wasn't read, the time must match to the second
+
+**Categorizer** (`app/services/categorizer.py`)
+- Sets each receipt's category, which `vendor_category` and per-category `amount_limit` rules check
+- Scores the business's categories: a keyword or business-type word ("Grille", "Suites") in the merchant name counts 3, a word typical of that kind of receipt ("Server", "Table", "Gratuity"; "Folio", "Nights"; "Toner") anywhere on it counts 1; 2 points needed
+- Words match whole (plurals included), so "inn" no longer matches "Dinner"
 
 **Policy Validator** (`app/services/policy_validator.py`)
 - Evaluates all active `policy_rules` from the database
@@ -94,11 +99,12 @@ Dark fintech SaaS interface (Stripe/Linear aesthetic). Run locally with `npm run
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET`    | `/health` | Health check |
-| `POST`   | `/api/v1/receipts/upload` | Upload receipt → OCR + pHash (parallel) → fraud pipeline → store |
+| `POST`   | `/api/v1/receipts/upload` | Upload receipt → OCR → image hash → fraud pipeline → store |
 | `POST`   | `/api/v1/receipts/{id}/analyze` | Re-run fraud pipeline on existing receipt (clears old flags and cached explanation) |
 | `POST`   | `/api/v1/receipts/{id}/explain` | Generate AI explanation via Gemini 3.5 Flash-Lite; cached after first call. See `GEMINI_EXPLAINER.md`. |
 | `PATCH`  | `/api/v1/receipts/{id}/review` | Approve or reject a receipt; returns `original_receipt_id` for duplicates |
 | `GET`    | `/api/v1/receipts/{id}` | Fetch receipt with fraud flags and OCR data |
+| `DELETE` | `/api/v1/receipts/{id}` | Delete a receipt and its file. Admins: any in the business; members: own receipts until approved or rejected |
 | `GET`    | `/api/v1/receipts/{id}/image-url` | Returns a short-lived signed link to the receipt's original file (image or PDF). Members: own receipts only |
 | `GET`    | `/api/v1/receipts` | List receipts (paginated, filterable by status) |
 | `GET`    | `/api/v1/receipts/stats` | Dashboard totals. Members: own receipts only |
