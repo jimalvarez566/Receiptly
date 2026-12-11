@@ -37,6 +37,11 @@ from app.services.ocr import extract_receipt_data
 from app.services.receipt_deletion import remove_receipt
 from app.services.receipt_presenter import present_receipts
 from app.services.receipt_reports import receipt_stats, receipts_to_csv
+from app.services.upload_images import (
+    ALLOWED_EXTENSIONS,
+    UnreadableImage,
+    normalize_upload,
+)
 
 limiter = Limiter(key_func=client_ip)
 
@@ -68,11 +73,9 @@ def _visible_to(context: RequestContext) -> list:
     return filters
 
 
-ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".pdf"}
 CONTENT_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
     ".pdf": "application/pdf",
 }
 
@@ -96,7 +99,10 @@ async def upload_receipt(
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=f"File type '{ext}' not allowed. Accepted: {', '.join(ALLOWED_EXTENSIONS)}",
+            detail=(
+                f"File type '{ext}' not allowed. "
+                f"Accepted: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
+            ),
         )
 
     contents = await file.read()
@@ -105,6 +111,15 @@ async def upload_receipt(
             status_code=400,
             detail=f"File exceeds maximum size of {settings.MAX_FILE_SIZE_MB}MB",
         )
+
+    loop = asyncio.get_event_loop()
+    try:
+        contents, ext = await loop.run_in_executor(None, normalize_upload, contents, ext)
+    except UnreadableImage as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="The photo could not be read. Try another file or save it as a JPEG.",
+        ) from exc
 
     # Write to a temp file so OCR / perceptual hashing (both sync, file-path based)
     # can run against it. The durable copy lives in Supabase Storage, not on disk.
@@ -116,7 +131,6 @@ async def upload_receipt(
     try:
         # OCR and hash run in a thread pool so they don't block the event loop.
         # The hash covers only the text OCR found, so it waits for OCR.
-        loop = asyncio.get_event_loop()
         ocr = await loop.run_in_executor(None, extract_receipt_data, tmp_path)
         image_hash = await loop.run_in_executor(
             None, compute_image_hash, tmp_path, ocr.text_region

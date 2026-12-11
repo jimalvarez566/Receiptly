@@ -90,7 +90,7 @@ Dark fintech SaaS interface (Stripe/Linear aesthetic). Run locally with `npm run
 | Dashboard | `/` | Review-queue cards, then for a chosen range (30 days, 90 days, 12 months, all time): spend over time (total vs. flagged, line), spend by category and flags by type (bars), and an employees table (admins only) |
 | Receipts List | `/receipts` | Paginated table with status filter and CSV export; click any row to open detail |
 | Receipt Detail | `/receipts/:id` | Original receipt image or PDF, fraud score, OCR fields, line items, fraud flags, approve/reject/re-analyze, "Why this score?" AI explanation |
-| Upload | `/upload` | Drag-and-drop zone, plus **Take photo** on phones; redirects to detail page on success |
+| Upload | `/upload` | Drag-and-drop zone, plus **Take photo** on phones and **Use camera** (live webcam view) on laptops; redirects to detail page on success |
 | Team | `/team` | Admin only. Invitation links (create, copy, revoke) |
 | Join | `/join#token=...` | Opens an invitation link: sign up or log in, then join the business |
 

@@ -2,10 +2,16 @@ import { useRef, useState } from 'react'
 import type { DragEvent, ChangeEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/lib/api'
+import { CameraCapture } from '@/components/CameraCapture'
 
 type UploadState = 'idle' | 'dragging' | 'loading' | 'error'
 
-const ACCEPTED = ['image/png', 'image/jpeg', 'application/pdf']
+// Checked by name: browsers often report no MIME type at all for HEIC.
+const ACCEPTED = /\.(png|jpe?g|jfif|heic|heif|webp|avif|gif|bmp|tiff?|pdf)$/i
+const ACCEPT_ATTR = 'image/*,.heic,.heif,.pdf'
+
+// Browsers only offer the camera on HTTPS and on localhost.
+const HAS_WEBCAM_API = Boolean(navigator.mediaDevices?.getUserMedia)
 
 export function Upload() {
   const navigate = useNavigate()
@@ -13,10 +19,11 @@ export function Upload() {
   const [state, setState] = useState<UploadState>('idle')
   const [error, setError] = useState<string | null>(null)
   const [fileName, setFileName] = useState<string | null>(null)
+  const [cameraOpen, setCameraOpen] = useState(false)
 
   const submit = async (file: File) => {
-    if (!ACCEPTED.includes(file.type)) {
-      setError(`Unsupported file type: ${file.type}. Use PNG, JPG, or PDF.`)
+    if (!ACCEPTED.test(file.name)) {
+      setError(`Unsupported file: ${file.name}. Use a photo or a PDF.`)
       setState('error')
       return
     }
@@ -52,7 +59,7 @@ export function Upload() {
     <div className="p-4 md:p-8 max-w-xl">
       <h1 className="text-base font-semibold text-white mb-1">Upload Receipt</h1>
       <p className="text-sm text-[#737373] mb-6">
-        PNG, JPG, or PDF. OCR and fraud analysis run automatically.
+        A photo (JPG, PNG, HEIC and more) or a PDF. OCR and fraud analysis run automatically.
       </p>
 
       {/* Touch devices only: opens the camera directly. */}
@@ -62,13 +69,32 @@ export function Upload() {
         Take photo
         <input
           type="file"
-          accept="image/jpeg,image/png"
+          accept="image/*"
           capture="environment"
           className="sr-only"
           onChange={onChange}
           disabled={isLoading}
         />
       </label>
+
+      {/* Mouse devices: a live view, since the file input can't open a webcam. */}
+      {HAS_WEBCAM_API && !cameraOpen && !isLoading && (
+        <button
+          type="button"
+          onClick={() => { setCameraOpen(true); setState('idle'); setError(null) }}
+          className="pointer-coarse:hidden mb-3 w-full rounded border border-[#262626] py-3 text-sm text-[#e5e5e5] hover:border-[#404040] hover:bg-[#161616]"
+        >
+          Use camera
+        </button>
+      )}
+      {cameraOpen && (
+        <div className="mb-3">
+          <CameraCapture
+            onPhoto={(file) => { setCameraOpen(false); submit(file) }}
+            onClose={() => setCameraOpen(false)}
+          />
+        </div>
+      )}
 
       <div
         onClick={() => !isLoading && inputRef.current?.click()}
@@ -90,7 +116,7 @@ export function Upload() {
         <input
           ref={inputRef}
           type="file"
-          accept=".png,.jpg,.jpeg,.pdf"
+          accept={ACCEPT_ATTR}
           className="hidden"
           onChange={onChange}
           disabled={isLoading}
@@ -109,7 +135,7 @@ export function Upload() {
             <UploadIcon />
             <div className="text-center">
               <p className="text-sm text-[#e5e5e5]">Drop file here or click to browse</p>
-              <p className="text-xs text-[#737373] mt-1">PNG · JPG · PDF</p>
+              <p className="text-xs text-[#737373] mt-1">JPG · PNG · HEIC · WEBP · PDF</p>
             </div>
           </>
         )}

@@ -28,7 +28,7 @@ Upload a receipt image and run the full fraud detection pipeline.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `file` | file | yes | PNG, JPG, JPEG, or PDF. Max 10 MB. |
+| `file` | file | yes | PDF, PNG, JPEG, HEIC/HEIF, WebP, AVIF, GIF, BMP or TIFF. Max 10 MB. Formats other than PDF, PNG and JPEG are stored as JPEG (first frame only). |
 | `employee_id` | integer | no | Associate with an employee record. |
 
 **Response `201`** — `ReceiptResponse`
